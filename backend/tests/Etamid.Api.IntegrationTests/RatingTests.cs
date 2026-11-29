@@ -130,6 +130,9 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         return deal.GetProperty("availableActions").EnumerateArray().Select(a => a.GetString()!).ToList();
     }
 
+    private static async Task<JsonElement> DetailOf(Party who, long dealId)
+        => (await Json(await who.Client.GetAsync($"/api/v1/deals/{dealId}"))).GetProperty("data");
+
     [Fact]
     public async Task Buyer_rates_released_deal_and_rate_action_disappears()
     {
@@ -138,6 +141,7 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var id = await ReleasedDeal(buyer, seller);
 
         (await ActionsOf(buyer, id)).Should().Contain("rate");
+        (await DetailOf(buyer, id)).GetProperty("isRated").GetBoolean().Should().BeFalse();
 
         var r = await Post(buyer.Client, $"/api/v1/deals/{id}/rating", new { stars = 5, comment = "Great product and fast delivery." });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
@@ -147,6 +151,7 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 
         (await StoreRatingOf(await SellerIdOf(id))).Should().Be((5m, 1));
         (await ActionsOf(buyer, id)).Should().NotContain("rate");
+        (await DetailOf(buyer, id)).GetProperty("isRated").GetBoolean().Should().BeTrue();
 
         var sellerId = await SellerIdOf(id);
         var reviews = await Json(await buyer.Client.GetAsync($"/api/v1/sellers/{sellerId}/reviews?page=1&pageSize=20"));

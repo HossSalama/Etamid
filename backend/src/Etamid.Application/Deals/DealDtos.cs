@@ -37,7 +37,7 @@ public sealed record DealDetailDto(
     string Role, string CounterpartyName, string CounterpartyCode,
     string? CounterpartyAvatarUrl, string CounterpartyWhatsapp,
     int DurationValue, string DurationUnit, bool NeedShipping, long? ShippingCompanyId, long? ShippingAddressId,
-    decimal? FeeAmount, decimal? SellerNetAmount, bool IsDisputed,
+    decimal? FeeAmount, decimal? SellerNetAmount, bool IsDisputed, bool IsRated,
     DateTime CreatedAt, DateTime RespondDeadlineAt, DateTime? AcceptedAt, DateTime? FundedAt, DateTime? DeliveredAt,
     DateTime? InspectionEndsAt, DateTime? CompletedAt, DateTime? ExpiresAt,
     string? ContractHash, DealEditDto? PendingEdit,

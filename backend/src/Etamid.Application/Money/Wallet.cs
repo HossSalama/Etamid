@@ -26,7 +26,7 @@ public sealed record WalletDto(
     bool HasBankAccount, string? BankAccountMasked, string? BankAccountHolderName);
 
 public sealed record WalletTransactionDto(
-    long Id, string Type, string Direction, decimal Amount, decimal? BalanceAfter,
+    long Id, string Type, string Direction, string Category, decimal Amount, decimal? BalanceAfter,
     long? DealId, string? Description, DateTime CreatedAt);
 
 public sealed record WithdrawalDto(
@@ -102,18 +102,47 @@ public sealed class GetWalletTransactionsHandler(IApplicationDbContext db, ICurr
         var transactions = await db.LedgerTransactions.AsNoTracking()
             .Where(t => txIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
 
+        // The category is the viewer's reading of the row: a partial-split
+        // refund reaches the buyer as an escrow_release credit, exactly like
+        // a seller's release — only the deal's buyer/seller tells them apart.
+        var dealIds = transactions.Values
+            .Where(t => t.DealId.HasValue).Select(t => t.DealId!.Value).Distinct().ToList();
+        var deals = dealIds.Count == 0
+            ? new Dictionary<long, Deal>()
+            : await db.Deals.AsNoTracking().Where(d => dealIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
+
         var items = entries.Select(e =>
         {
             var tx = transactions.GetValueOrDefault(e.TransactionId);
+            var deal = tx?.DealId is { } dealId ? deals.GetValueOrDefault(dealId) : null;
             return new WalletTransactionDto(
                 e.Id,
                 tx is null ? string.Empty : ApiNames.Of(tx.Type),
                 ApiNames.Of(e.Direction),
+                CategoryOf(tx?.Type, deal, userId),
                 e.Amount, e.BalanceAfter,
                 tx?.DealId, tx?.Description, e.CreatedAt);
         }).ToList();
         return new PagedResult<WalletTransactionDto>(items, page, pageSize, total);
     }
+
+    /// <summary>
+    /// One word the app can label the row with, without guessing from type
+    /// and direction: a refund is money back to the buyer, a release is money
+    /// to the seller. A partial split pays the buyer's share back under an
+    /// escrow_release transaction, so the deal's buyer is what marks it a refund.
+    /// </summary>
+    private static string CategoryOf(LedgerTransactionType? type, Deal? deal, long userId) => type switch
+    {
+        LedgerTransactionType.EscrowRefund => "refund",
+        LedgerTransactionType.EscrowRelease => deal is not null && deal.BuyerId == userId ? "refund" : "release",
+        LedgerTransactionType.Withdrawal => "withdrawal",
+        LedgerTransactionType.EscrowFunding => "payment",
+        LedgerTransactionType.Fee => "fee",
+        LedgerTransactionType.Penalty => "penalty",
+        LedgerTransactionType.Adjustment => "adjustment",
+        _ => string.Empty,
+    };
 }
 
 // ---------- POST /me/wallet/withdrawals ----------

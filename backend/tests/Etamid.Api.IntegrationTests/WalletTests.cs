@@ -6,6 +6,7 @@ using System.Text.Json;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Domain.Config;
 using Etamid.Domain.Identity.ValueObjects;
+using Etamid.Domain.Money;
 using Etamid.Infrastructure.Payments;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -111,6 +112,38 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         return await db.Users.AsNoTracking().Where(u => u.Phone == phone).Select(u => u.Id).FirstAsync();
     }
 
+    // Test-only: write one ledger row straight to the database, so the
+    // category mapping can be checked without driving a whole dispute
+    // through the API. A refund and a partial split both credit the buyer;
+    // only the deal row tells the partial one apart from a seller's release.
+    private async Task SeedLedgerEntryAsync(string phone, LedgerTransactionType type, LedgerDirection direction, decimal amount, long? dealId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        var userId = await db.Users.AsNoTracking().Where(u => u.Phone == phone).Select(u => u.Id).FirstAsync();
+        var wallet = await db.Wallets.FirstAsync(w => w.UserId == userId);
+        var tx = new LedgerTransaction
+        {
+            PublicId = Guid.NewGuid(),
+            Type = type,
+            DealId = dealId,
+            Description = "Test seed",
+            IdempotencyKey = "test-seed-" + Guid.NewGuid().ToString("N"),
+            CreatedByType = CreatedByType.System
+        };
+        db.LedgerTransactions.Add(tx);
+        await db.SaveChangesAsync();
+        db.LedgerEntries.Add(new LedgerEntry
+        {
+            TransactionId = tx.Id,
+            AccountId = wallet.LedgerAccountId,
+            Direction = direction,
+            Amount = amount,
+            BalanceAfter = amount
+        });
+        await db.SaveChangesAsync();
+    }
+
     private static async Task<JsonElement> Data(HttpResponseMessage r) => (await Json(r)).GetProperty("data");
 
     private static string ErrorCode(JsonElement root)
@@ -189,8 +222,43 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var entry = tx.GetProperty("data")[0];
         entry.GetProperty("type").GetString().Should().Be("escrow_release");
         entry.GetProperty("direction").GetString().Should().Be("credit");
+        entry.GetProperty("category").GetString().Should().Be("release");
         entry.GetProperty("amount").GetDecimal().Should().Be(950m);
         entry.GetProperty("balanceAfter").GetDecimal().Should().Be(950m);
+    }
+
+    [Fact]
+    public async Task Transactions_categorize_refund_and_partial_split()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+
+        // A real deal row, so the handler can see who the buyer is: the
+        // partial-split credit below arrives under an escrow_release
+        // transaction, exactly like a seller's release.
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var dealId = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+        (await Post(buyer.Client, $"/api/v1/deals/{dealId}/accept", new { acceptTerms = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await SeedLedgerEntryAsync(buyer.Phone, LedgerTransactionType.EscrowRefund, LedgerDirection.Credit, 1250m, null);
+        await SeedLedgerEntryAsync(buyer.Phone, LedgerTransactionType.EscrowRelease, LedgerDirection.Credit, 400m, dealId);
+
+        var tx = await Json(await buyer.Client.GetAsync("/api/v1/me/wallet/transactions"));
+        tx.GetProperty("meta").GetProperty("total").GetInt32().Should().Be(2);
+        var rows = tx.GetProperty("data").EnumerateArray().ToList();
+        var refund = rows.First(e => e.GetProperty("type").GetString() == "escrow_refund");
+        refund.GetProperty("direction").GetString().Should().Be("credit");
+        refund.GetProperty("category").GetString().Should().Be("refund");
+        refund.GetProperty("amount").GetDecimal().Should().Be(1250m);
+        var partial = rows.First(e => e.GetProperty("type").GetString() == "escrow_release");
+        partial.GetProperty("direction").GetString().Should().Be("credit");
+        partial.GetProperty("category").GetString().Should().Be("refund");
+        partial.GetProperty("amount").GetDecimal().Should().Be(400m);
     }
 
     [Fact]
@@ -238,6 +306,7 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var debit = tx.GetProperty("data")[0];
         debit.GetProperty("type").GetString().Should().Be("withdrawal");
         debit.GetProperty("direction").GetString().Should().Be("debit");
+        debit.GetProperty("category").GetString().Should().Be("withdrawal");
         debit.GetProperty("amount").GetDecimal().Should().Be(400m);
         debit.GetProperty("balanceAfter").GetDecimal().Should().Be(550m);
     }

@@ -73,7 +73,7 @@ internal static class DealMapper
             RoleOf(d, viewerId), other?.Name ?? string.Empty, other?.Code ?? string.Empty,
             counterpartyAvatarUrl, other?.PhoneNormalized ?? string.Empty,
             d.DurationValue, ApiNames.Of(d.DurationUnit), d.NeedShipping, d.ShippingCompanyId, d.ShippingAddressId,
-            d.FeeAmount, d.SellerNetAmount, d.IsDisputed,
+            d.FeeAmount, d.SellerNetAmount, d.IsDisputed, alreadyRated,
             d.CreatedAt, d.RespondDeadlineAt, d.AcceptedAt, d.FundedAt, d.DeliveredAt,
             d.InspectionEndsAt, d.CompletedAt, d.ExpiresAt,
             d.ContractHash, pendingEdit is null ? null : MapEdit(pendingEdit, d),
