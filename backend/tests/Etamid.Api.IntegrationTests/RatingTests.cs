@@ -13,7 +13,8 @@ namespace Etamid.Api.IntegrationTests;
 
 /// <summary>
 /// Reviews: buyer rates the seller of a released deal (one rating per deal),
-/// the seller's store aggregates update, and the reviews list serves them.
+/// the seller's store aggregates update, and the reviews endpoint serves the
+/// whole store page (store + reviews).
 /// </summary>
 public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 {
@@ -154,8 +155,11 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         (await DetailOf(buyer, id)).GetProperty("isRated").GetBoolean().Should().BeTrue();
 
         var sellerId = await SellerIdOf(id);
-        var reviews = await Json(await buyer.Client.GetAsync($"/api/v1/sellers/{sellerId}/reviews?page=1&pageSize=20"));
-        var items = reviews.GetProperty("data");
+        var page = (await Json(await buyer.Client.GetAsync($"/api/v1/sellers/{sellerId}/reviews?page=1&pageSize=20"))).GetProperty("data");
+        // The reviews endpoint now returns the whole store page: store + reviews.
+        page.GetProperty("store").GetProperty("sellerId").GetInt64().Should().Be(sellerId);
+        page.GetProperty("store").GetProperty("ratingAvg").GetDecimal().Should().Be(5m);
+        var items = page.GetProperty("reviews").GetProperty("items");
         items.GetArrayLength().Should().Be(1);
         items[0].GetProperty("stars").GetInt32().Should().Be(5);
         items[0].GetProperty("dealId").GetInt64().Should().Be(id);
@@ -163,7 +167,7 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         // Plain rater: no avatar uploaded, no Nafath verification.
         items[0].GetProperty("raterAvatarUrl").ValueKind.Should().Be(JsonValueKind.Null);
         items[0].GetProperty("raterVerified").GetBoolean().Should().BeFalse();
-        reviews.GetProperty("meta").GetProperty("total").GetInt32().Should().Be(1);
+        page.GetProperty("reviews").GetProperty("total").GetInt32().Should().Be(1);
     }
 
     [Fact]
@@ -197,8 +201,8 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
 
         var sellerId = await SellerIdOf(id);
-        var reviews = await Json(await buyer.Client.GetAsync($"/api/v1/sellers/{sellerId}/reviews?page=1&pageSize=20"));
-        var items = reviews.GetProperty("data");
+        var reviews = (await Json(await buyer.Client.GetAsync($"/api/v1/sellers/{sellerId}/reviews?page=1&pageSize=20"))).GetProperty("data");
+        var items = reviews.GetProperty("reviews").GetProperty("items");
         items.GetArrayLength().Should().Be(1);
         items[0].GetProperty("raterAvatarUrl").GetString().Should().Contain(storageKey);
         items[0].GetProperty("raterVerified").GetBoolean().Should().BeTrue();

@@ -1,6 +1,8 @@
 using Etamid.Application.Common;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
+using Etamid.Application.Common.Models;
+using Etamid.Application.Deals.Queries;
 using Etamid.Application.Identity.Validation;
 using Etamid.Domain.Files;
 using Etamid.Domain.Identity;
@@ -50,6 +52,45 @@ public sealed record SellerStoreDto(
     long SellerId, string SellerName, string? AvatarUrl, bool NafathVerified, string SellerWhatsapp, string? StoreName, long? CategoryId, string? Category,
     string? BannerUrl, decimal RatingAvg, int RatingCount, int SuccessfulDeals);
 
+/// <summary>
+/// One call for a seller's whole store page: the store itself plus its
+/// visible reviews, paged. Returned by the reviews endpoint
+/// (GET /api/v1/sellers/{id}/reviews) under the name "store page".
+/// </summary>
+public sealed record StorePageDto(SellerStoreDto Store, PagedResult<SellerReviewDto> Reviews);
+
+/// <summary>
+/// The store section of a seller's page, shared by the store endpoint and
+/// the store-page (reviews) endpoint: the seller, their avatar and WhatsApp,
+/// plus the store profile when one exists — a seller without a profile still
+/// gets a page with their account name and zero rating. Null when the seller
+/// id is unknown.
+/// </summary>
+internal static class SellerStoreLoader
+{
+    public static async Task<SellerStoreDto?> BuildAsync(
+        IApplicationDbContext db, IFileUrlResolver urls, long sellerId, CancellationToken ct)
+    {
+        var seller = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == sellerId, ct);
+        if (seller is null) return null;
+
+        // The seller's avatar: same resolver as the banner, null when they never uploaded one.
+        string? avatarUrl = null;
+        if (seller.AvatarFileId is { } avatarId)
+            avatarUrl = urls.Resolve(await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == avatarId, ct));
+
+        var profile = await db.StoreProfiles.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == sellerId, ct);
+        if (profile is null)
+            return new SellerStoreDto(
+                sellerId, seller.Name, avatarUrl, seller.NafathVerified, seller.PhoneNormalized, null, null, null, null, 0m, 0, 0);
+
+        var built = await StoreMapper.BuildAsync(db, urls, profile, ct);
+        return new SellerStoreDto(
+            sellerId, seller.Name, avatarUrl, seller.NafathVerified, seller.PhoneNormalized, built.Name, built.CategoryId, built.Category, built.BannerUrl,
+            built.Rating, profile.RatingCount, built.SuccessfulDeals);
+    }
+}
+
 public sealed record GetSellerStoreQuery(long SellerId) : IRequest<Result<SellerStoreDto>>;
 
 public sealed class GetSellerStoreHandler(IApplicationDbContext db, ICurrentUser currentUser, IFileUrlResolver urls)
@@ -59,23 +100,8 @@ public sealed class GetSellerStoreHandler(IApplicationDbContext db, ICurrentUser
     {
         if (currentUser.UserId is not { } _) return CommonErrors.Unauthorized;
 
-        var seller = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == r.SellerId, ct);
-        if (seller is null) return CommonErrors.NotFound;
-
-        // The seller's avatar: same resolver as the banner, null when they never uploaded one.
-        string? avatarUrl = null;
-        if (seller.AvatarFileId is { } avatarId)
-            avatarUrl = urls.Resolve(await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == avatarId, ct));
-
-        var profile = await db.StoreProfiles.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == r.SellerId, ct);
-        if (profile is null)
-            return Result.Success(new SellerStoreDto(
-                r.SellerId, seller.Name, avatarUrl, seller.NafathVerified, seller.PhoneNormalized, null, null, null, null, 0m, 0, 0));
-
-        var built = await StoreMapper.BuildAsync(db, urls, profile, ct);
-        return Result.Success(new SellerStoreDto(
-            r.SellerId, seller.Name, avatarUrl, seller.NafathVerified, seller.PhoneNormalized, built.Name, built.CategoryId, built.Category, built.BannerUrl,
-            built.Rating, profile.RatingCount, built.SuccessfulDeals));
+        var store = await SellerStoreLoader.BuildAsync(db, urls, r.SellerId, ct);
+        return store is null ? CommonErrors.NotFound : Result.Success(store);
     }
 }
 

@@ -216,8 +216,15 @@ public class StoreTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         store.GetProperty("ratingCount").GetInt32().Should().Be(1);
         store.GetProperty("successfulDeals").GetInt32().Should().Be(1);
 
-        var reviews = (await Json(await buyer.Client.GetAsync($"/api/v1/sellers/{sellerId}/reviews"))).GetProperty("data");
+        var page = (await Json(await buyer.Client.GetAsync($"/api/v1/sellers/{sellerId}/reviews"))).GetProperty("data");
+        // The reviews endpoint returns the store page: the same store section as /store, plus the reviews.
+        page.GetProperty("store").GetProperty("sellerId").GetInt64().Should().Be(sellerId);
+        page.GetProperty("store").GetProperty("ratingAvg").GetDecimal().Should().Be(5m);
+        page.GetProperty("store").GetProperty("ratingCount").GetInt32().Should().Be(1);
+        page.GetProperty("store").GetProperty("successfulDeals").GetInt32().Should().Be(1);
+        var reviews = page.GetProperty("reviews").GetProperty("items");
         reviews.GetArrayLength().Should().Be(1);
         reviews[0].GetProperty("stars").GetInt32().Should().Be(5);
+        page.GetProperty("reviews").GetProperty("total").GetInt32().Should().Be(1);
     }
 }
