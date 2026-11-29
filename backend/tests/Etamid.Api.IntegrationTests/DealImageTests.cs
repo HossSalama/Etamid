@@ -86,6 +86,8 @@ public class DealImageTests(EtamidFactory factory) : IClassFixture<EtamidFactory
 
         var detail = (await Json(await buyer.Client.GetAsync($"/api/v1/deals/{id}"))).GetProperty("data");
         detail.GetProperty("imageUrl").GetString().Should().Contain("deals/");
+        // dealAvatar is the deal's product image under the name the Flutter app asks for.
+        detail.GetProperty("dealAvatar").GetString().Should().Be(detail.GetProperty("imageUrl").GetString());
 
         var list = (await Json(await buyer.Client.GetAsync("/api/v1/deals?page=1&pageSize=50"))).GetProperty("data");
         var listed = list.EnumerateArray().First(e => e.GetProperty("id").GetInt64() == id);
@@ -100,6 +102,11 @@ public class DealImageTests(EtamidFactory factory) : IClassFixture<EtamidFactory
 
         var created = await CreateDeal(buyer, seller);
         created.GetProperty("imageUrl").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var id = created.GetProperty("id").GetInt64();
+        var detail = (await Json(await buyer.Client.GetAsync($"/api/v1/deals/{id}"))).GetProperty("data");
+        detail.GetProperty("imageUrl").ValueKind.Should().Be(JsonValueKind.Null);
+        detail.GetProperty("dealAvatar").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]

@@ -68,16 +68,18 @@ internal static class DealMapper
         var (companyAr, companyEn, addressText) =
             await ShippingInfoAsync(db, d, ct);
 
+        // DealAvatar is the deal's product image under the name the Flutter app
+        // asks for — deliberately the same value as ImageUrl, not a second image.
         return new DealDetailDto(
             d.Id, d.Number, d.Title, d.Description, d.Amount, d.Currency, ApiNames.Of(d.Status),
             RoleOf(d, viewerId), other?.Name ?? string.Empty, other?.Code ?? string.Empty,
-            counterpartyAvatarUrl, other?.PhoneNormalized ?? string.Empty,
+            counterpartyAvatarUrl, other?.PhoneNormalized ?? string.Empty, otherId,
             d.DurationValue, ApiNames.Of(d.DurationUnit), d.NeedShipping, d.ShippingCompanyId, d.ShippingAddressId,
             d.FeeAmount, d.SellerNetAmount, d.IsDisputed, alreadyRated,
             d.CreatedAt, d.RespondDeadlineAt, d.AcceptedAt, d.FundedAt, d.DeliveredAt,
             d.InspectionEndsAt, d.CompletedAt, d.ExpiresAt,
             d.ContractHash, pendingEdit is null ? null : MapEdit(pendingEdit, d),
-            DealActions.For(d, viewerId, now, pendingEdit, alreadyRated), timeline, imageUrl,
+            DealActions.For(d, viewerId, now, pendingEdit, alreadyRated), timeline, imageUrl, imageUrl,
             companyAr, companyEn, addressText,
             DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now));
     }

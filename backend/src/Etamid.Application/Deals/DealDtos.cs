@@ -35,14 +35,14 @@ public sealed record CounterpartyDto(
 public sealed record DealDetailDto(
     long Id, long Number, string Title, string Description, decimal Amount, string Currency, string Status,
     string Role, string CounterpartyName, string CounterpartyCode,
-    string? CounterpartyAvatarUrl, string CounterpartyWhatsapp,
+    string? CounterpartyAvatarUrl, string CounterpartyWhatsapp, long PartyId,
     int DurationValue, string DurationUnit, bool NeedShipping, long? ShippingCompanyId, long? ShippingAddressId,
     decimal? FeeAmount, decimal? SellerNetAmount, bool IsDisputed, bool IsRated,
     DateTime CreatedAt, DateTime RespondDeadlineAt, DateTime? AcceptedAt, DateTime? FundedAt, DateTime? DeliveredAt,
     DateTime? InspectionEndsAt, DateTime? CompletedAt, DateTime? ExpiresAt,
     string? ContractHash, DealEditDto? PendingEdit,
     IReadOnlyList<string> AvailableActions, IReadOnlyList<DealTimelineItemDto> Timeline,
-    string? ImageUrl = null,
+    string? ImageUrl = null, string? DealAvatar = null,
     string? ShippingCompanyNameAr = null, string? ShippingCompanyNameEn = null,
     string? ShippingAddressText = null,
     DealBadgeDto? Badge = null);

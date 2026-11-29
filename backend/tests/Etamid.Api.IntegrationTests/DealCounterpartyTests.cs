@@ -106,6 +106,9 @@ public class DealCounterpartyTests(EtamidFactory factory) : IClassFixture<Etamid
         detail.GetProperty("counterpartyAvatarUrl").GetString().Should().Contain(storageKey);
         // E164: the seller's local 05… number with +966 in front.
         detail.GetProperty("counterpartyWhatsapp").GetString().Should().Be("+966" + seller.Phone[1..]);
+        // partyId is the counterparty's user id, so the app can open their store.
+        var sellerId = await Db(db => db.Deals.AsNoTracking().Where(d => d.Id == id).Select(d => d.SellerId).FirstAsync());
+        detail.GetProperty("partyId").GetInt64().Should().Be(sellerId);
     }
 
     [Fact]
@@ -118,5 +121,9 @@ public class DealCounterpartyTests(EtamidFactory factory) : IClassFixture<Etamid
         var detail = (await Json(await buyer.Client.GetAsync($"/api/v1/deals/{id}"))).GetProperty("data");
         detail.GetProperty("counterpartyAvatarUrl").ValueKind.Should().Be(JsonValueKind.Null);
         detail.GetProperty("counterpartyWhatsapp").GetString().Should().Be("+966" + seller.Phone[1..]);
+        // From the seller's side, partyId is the buyer's id.
+        var buyerId = await Db(db => db.Deals.AsNoTracking().Where(d => d.Id == id).Select(d => d.BuyerId).FirstAsync());
+        var sellerDetail = (await Json(await seller.Client.GetAsync($"/api/v1/deals/{id}"))).GetProperty("data");
+        sellerDetail.GetProperty("partyId").GetInt64().Should().Be(buyerId);
     }
 }
