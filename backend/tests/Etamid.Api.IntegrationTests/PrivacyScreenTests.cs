@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Etamid.Api.IntegrationTests;
 
-/// <summary>GET /api/v1/me/privacy: the whole Privacy &amp; Security screen in one call.</summary>
+/// <summary>GET /api/v1/me/privacy: the whole Privacy &amp; Security screen in one call — a flat list of rows.</summary>
 public class PrivacyScreenTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 {
     private const string Password = "Pass#123";
@@ -52,7 +52,7 @@ public class PrivacyScreenTests(EtamidFactory factory) : IClassFixture<EtamidFac
     }
 
     [Fact]
-    public async Task Returns_permissions_and_sessions_in_one_call()
+    public async Task Returns_flat_list_with_permissions_and_verification_sessions()
     {
         var a = await SignedIn();
 
@@ -60,15 +60,21 @@ public class PrivacyScreenTests(EtamidFactory factory) : IClassFixture<EtamidFac
 
         body.GetProperty("success").GetBoolean().Should().BeTrue();
 
-        var permissions = body.GetProperty("data").GetProperty("permissions");
-        permissions.GetArrayLength().Should().Be(3);
-        permissions[0].GetProperty("code").GetString().Should().Be("location");
-        permissions[1].GetProperty("code").GetString().Should().Be("photos");
-        permissions[2].GetProperty("code").GetString().Should().Be("files");
-        permissions[0].GetProperty("title").GetString().Should().Be("Location Access");
-        permissions[0].GetProperty("description").GetString().Should().StartWith("The app requests access to your location");
+        var data = body.GetProperty("data");
+        data.GetArrayLength().Should().Be(4);
+        data[0].GetProperty("code").GetString().Should().Be("location");
+        data[1].GetProperty("code").GetString().Should().Be("photos");
+        data[2].GetProperty("code").GetString().Should().Be("files");
+        data[3].GetProperty("code").GetString().Should().Be("verification-sessions");
+        data[0].GetProperty("title").GetString().Should().Be("Location Access");
+        data[0].GetProperty("description").GetString().Should().StartWith("The app requests access to your location");
+        data[3].GetProperty("title").GetString().Should().Be("Verification and Sessions");
 
-        var sessions = body.GetProperty("data").GetProperty("sessions");
+        // Permission rows carry no sessions key; only the verification row does.
+        data[0].TryGetProperty("sessions", out _).Should().BeFalse();
+        data[3].TryGetProperty("sessions", out _).Should().BeTrue();
+
+        var sessions = data[3].GetProperty("sessions");
         sessions.GetArrayLength().Should().Be(1);
         sessions[0].GetProperty("isCurrent").GetBoolean().Should().BeTrue();
         Guid.TryParse(sessions[0].GetProperty("sessionId").GetString(), out _).Should().BeTrue();
@@ -80,12 +86,14 @@ public class PrivacyScreenTests(EtamidFactory factory) : IClassFixture<EtamidFac
     {
         var a = await SignedIn();
 
-        var body = await GetPrivacy(a.Client, "ar");
+        var data = (await GetPrivacy(a.Client, "ar")).GetProperty("data");
 
-        body.GetProperty("data").GetProperty("permissions")[0].GetProperty("title").GetString()
+        data[0].GetProperty("title").GetString()
             .Should().Be("استخدام الموقع الجغرافي");
-        body.GetProperty("data").GetProperty("permissions")[0].GetProperty("description").GetString()
+        data[0].GetProperty("description").GetString()
             .Should().StartWith("يطلب التطبيق الوصول إلى موقعك الجغرافي");
+        data[3].GetProperty("title").GetString()
+            .Should().Be("التحقق والجلسات");
     }
 
     [Fact]
@@ -94,14 +102,14 @@ public class PrivacyScreenTests(EtamidFactory factory) : IClassFixture<EtamidFac
         var a = await SignedIn();
         var second = await SecondLogin(a);
 
-        var body = await GetPrivacy(second);
+        var data = (await GetPrivacy(second)).GetProperty("data");
 
-        var sessions = body.GetProperty("data").GetProperty("sessions");
+        var sessions = data[3].GetProperty("sessions");
         sessions.GetArrayLength().Should().Be(2);
         sessions.EnumerateArray().Count(s => s.GetProperty("isCurrent").GetBoolean()).Should().Be(1);
 
-        // Permissions are the same static list whatever the session.
-        body.GetProperty("data").GetProperty("permissions").GetArrayLength().Should().Be(3);
+        // The flat list is the same 4 rows whatever the session.
+        data.GetArrayLength().Should().Be(4);
     }
 
     [Fact]
@@ -113,10 +121,10 @@ public class PrivacyScreenTests(EtamidFactory factory) : IClassFixture<EtamidFac
         var logout = await a.Client.PostAsync("/api/v1/auth/logout-all", null);
         logout.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var body = await GetPrivacy(a.Client);
+        var data = (await GetPrivacy(a.Client)).GetProperty("data");
 
-        body.GetProperty("data").GetProperty("sessions").GetArrayLength().Should().Be(0);
-        body.GetProperty("data").GetProperty("permissions").GetArrayLength().Should().Be(3);
+        data[3].GetProperty("sessions").GetArrayLength().Should().Be(0);
+        data.GetArrayLength().Should().Be(4);
     }
 
     [Fact]

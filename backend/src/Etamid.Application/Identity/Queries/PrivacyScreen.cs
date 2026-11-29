@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Etamid.Application.Common;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
@@ -7,8 +8,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Etamid.Application.Identity.Queries;
 
-/// <summary>One row of the Privacy screen's permissions list: what the app accesses and why.</summary>
-public sealed record PrivacyPermissionDto(string Code, string Title, string Description);
+/// <summary>One row of the Privacy screen: a permission, or verification + sessions.</summary>
+public sealed record PrivacyScreenItemDto(
+    string Code,
+    string Title,
+    string Description,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<SessionDto>? Sessions);
 
 /// <summary>One login session: a refresh-token family.</summary>
 public sealed record SessionDto(
@@ -18,19 +24,14 @@ public sealed record SessionDto(
     string? UserAgent,
     bool IsCurrent);
 
-/// <summary>The whole Privacy &amp; Security screen in one call: permissions + sessions, both flat lists.</summary>
-public sealed record PrivacyScreenDto(
-    IReadOnlyList<PrivacyPermissionDto> Permissions,
-    IReadOnlyList<SessionDto> Sessions);
-
 // ---------- Privacy screen (one endpoint for the whole screen)
-public sealed record GetPrivacyScreenQuery : IRequest<Result<PrivacyScreenDto>>;
+public sealed record GetPrivacyScreenQuery : IRequest<Result<IReadOnlyList<PrivacyScreenItemDto>>>;
 
 public sealed class GetPrivacyScreenHandler(IApplicationDbContext db, ICurrentUser currentUser, IClock clock)
-    : IRequestHandler<GetPrivacyScreenQuery, Result<PrivacyScreenDto>>
+    : IRequestHandler<GetPrivacyScreenQuery, Result<IReadOnlyList<PrivacyScreenItemDto>>>
 {
-    // The location text is the client's wording; the photos/files texts are
-    // drafts in the same style — the client confirms the wording.
+    // The location text is the client's wording; the photos/files texts and the
+    // verification text are drafts in the same style — the client confirms the wording.
     private static readonly (string Code, string TitleAr, string TitleEn, string DescriptionAr, string DescriptionEn)[] PermissionItems =
     [
         (
@@ -56,16 +57,14 @@ public sealed class GetPrivacyScreenHandler(IApplicationDbContext db, ICurrentUs
         ),
     ];
 
-    public async Task<Result<PrivacyScreenDto>> Handle(GetPrivacyScreenQuery request, CancellationToken ct)
+    private const string VerificationTitleAr = "التحقق والجلسات";
+    private const string VerificationTitleEn = "Verification and Sessions";
+    private const string VerificationDescriptionAr = "يعرض التطبيق هنا حالة التحقق من حسابك والجلسات النشطة لمساعدتك في الحفاظ على أمان حسابك. يمكنك مراجعة الأجهزة التي سجّلت الدخول إلى حسابك وتسجيل الخروج من أي جلسة لا تعرفها في أي وقت من هذه الشاشة.";
+    private const string VerificationDescriptionEn = "The app shows your account verification status and active sessions here to help you keep your account secure. You can review the devices signed in to your account and sign out any session you don't recognize at any time from this screen.";
+
+    public async Task<Result<IReadOnlyList<PrivacyScreenItemDto>>> Handle(GetPrivacyScreenQuery request, CancellationToken ct)
     {
         if (currentUser.UserId is not { } userId) return CommonErrors.Unauthorized;
-
-        IReadOnlyList<PrivacyPermissionDto> permissions = PermissionItems
-            .Select(i => new PrivacyPermissionDto(
-                i.Code,
-                LanguageHelper.Pick(i.TitleAr, i.TitleEn),
-                LanguageHelper.Pick(i.DescriptionAr, i.DescriptionEn)))
-            .ToList();
 
         // A session is a refresh-token family: one family per sign-in, rotated on
         // every refresh. Only families with a live token count as active.
@@ -93,6 +92,21 @@ public sealed class GetPrivacyScreenHandler(IApplicationDbContext db, ICurrentUs
             .ThenByDescending(s => s.LastActiveAt)
             .ToList();
 
-        return Result.Success(new PrivacyScreenDto(permissions, sessions));
+        // Each permission keeps its own title; the sessions live under the
+        // verification row, the last row of the flat list.
+        IReadOnlyList<PrivacyScreenItemDto> items = PermissionItems
+            .Select(i => new PrivacyScreenItemDto(
+                i.Code,
+                LanguageHelper.Pick(i.TitleAr, i.TitleEn),
+                LanguageHelper.Pick(i.DescriptionAr, i.DescriptionEn),
+                null))
+            .Append(new PrivacyScreenItemDto(
+                "verification-sessions",
+                LanguageHelper.Pick(VerificationTitleAr, VerificationTitleEn),
+                LanguageHelper.Pick(VerificationDescriptionAr, VerificationDescriptionEn),
+                sessions))
+            .ToList();
+
+        return Result.Success(items);
     }
 }
