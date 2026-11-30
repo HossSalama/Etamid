@@ -124,6 +124,7 @@ public class HomeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var deal = data.GetProperty("activeDeals")[0];
         deal.GetProperty("id").GetInt64().Should().Be(dealId);
         deal.GetProperty("title").GetString().Should().Be("Used phone");
+        deal.GetProperty("description").GetString().Should().Be("iPhone in good condition");
         deal.GetProperty("amount").GetDecimal().Should().Be(6200m);
         deal.GetProperty("status").GetString().Should().Be("pending_acceptance");
         deal.GetProperty("role").GetString().Should().Be("buyer");

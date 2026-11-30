@@ -115,7 +115,8 @@ public sealed class GetHomeHandler(
                 d.NeedShipping, company?.NameAr, company?.NameEn, addressText,
                 otherId,
                 DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
-                store?.StoreName);
+                store?.StoreName,
+                d.Description);
         }).ToList();
 
         return Result.Success(new HomeDto(user, walletDto, items, total));

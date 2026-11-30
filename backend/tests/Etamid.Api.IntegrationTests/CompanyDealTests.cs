@@ -54,6 +54,25 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         return new Party(client, local);
     }
 
+    private async Task<Party> NewCompany()
+    {
+        var n = Interlocked.Increment(ref _counter);
+        var local = $"05095{n:D5}";
+        var email = $"company.{n}@example.com";
+
+        var registration = await _anon.PostAsJsonAsync("/api/v1/auth/register/company",
+            new { companyName = "Test Company " + n, ownerPhone = local, commercialRegNo = $"10{n:D7}", email, password = Password, acceptTerms = true });
+        registration.StatusCode.Should().Be(HttpStatusCode.Created, await registration.Content.ReadAsStringAsync());
+        var code = factory.Emails.CodeFor(email);
+        var verify = await _anon.PostAsJsonAsync("/api/v1/auth/otp/verify", new { phone = local, code });
+        verify.StatusCode.Should().Be(HttpStatusCode.OK, await verify.Content.ReadAsStringAsync());
+        var token = (await Json(verify)).GetProperty("data").GetProperty("accessToken").GetString()!;
+
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return new Party(client, local);
+    }
+
     private static async Task<HttpResponseMessage> Post(HttpClient c, string url, object? body = null, string? key = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body ?? new { }) };
@@ -137,7 +156,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     [Fact]
     public async Task Create_draft_validates_installment_sum()
     {
-        var creator = await NewUser();
+        var creator = await NewCompany();
         var counterparty = await NewUser();
 
         var bad = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
@@ -163,9 +182,29 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
-    public async Task Submit_and_counterparty_accept()
+    public async Task Individual_cannot_create_company_deal()
     {
         var creator = await NewUser();
+        var counterparty = await NewUser();
+
+        var create = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
+        {
+            counterpartyPhoneOrCode = counterparty.Phone,
+            title = "Supply agreement",
+            details = "Monthly supply",
+            totalAmount = 1000m,
+            startDate = Due(0),
+            installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(30) } }
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.OK, await create.Content.ReadAsStringAsync());
+        (await Json(create)).GetProperty("errors")[0].GetProperty("code").GetString()
+            .Should().Be("COMPANY_DEAL_CREATOR_MUST_BE_COMPANY");
+    }
+
+    [Fact]
+    public async Task Submit_and_counterparty_accept()
+    {
+        var creator = await NewCompany();
         var counterparty = await NewUser();
         var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
 
@@ -185,7 +224,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     [Fact]
     public async Task Counterparty_reject_with_reason()
     {
-        var creator = await NewUser();
+        var creator = await NewCompany();
         var counterparty = await NewUser();
         var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
         (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -204,7 +243,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     [Fact]
     public async Task Installment_approve_and_escrow_release()
     {
-        var creator = await NewUser();
+        var creator = await NewCompany();
         var counterparty = await NewUser();
         // The creator's wallet must be active before its balance is visible.
         (await Post(creator.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -243,7 +282,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     [Fact]
     public async Task Installment_reject_and_resubmit()
     {
-        var creator = await NewUser();
+        var creator = await NewCompany();
         var counterparty = await NewUser();
         var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
         await SubmitAndAccept(creator, counterparty, id);
@@ -272,7 +311,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     [Fact]
     public async Task Penalty_applied_after_grace()
     {
-        var creator = await NewUser();
+        var creator = await NewCompany();
         var counterparty = await NewUser();
         var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(0)));
         await SubmitAndAccept(creator, counterparty, id);
@@ -299,7 +338,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     [Fact]
     public async Task Operator_waives_penalty()
     {
-        var creator = await NewUser();
+        var creator = await NewCompany();
         var counterparty = await NewUser();
         var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(0)));
         await SubmitAndAccept(creator, counterparty, id);
@@ -335,7 +374,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     [Fact]
     public async Task Non_participant_cannot_see_deal()
     {
-        var creator = await NewUser();
+        var creator = await NewCompany();
         var counterparty = await NewUser();
         var stranger = await NewUser();
         var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));

@@ -6,6 +6,7 @@ using Etamid.Application.Identity.Validation;
 using Etamid.Domain.CompanyDeals;
 using Etamid.Domain.Deals;
 using Etamid.Domain.Files;
+using Etamid.Domain.Identity;
 using Etamid.Domain.Money;
 using Etamid.SharedKernel;
 using FluentValidation;
@@ -71,6 +72,12 @@ public sealed class CreateCompanyDealHandler(
     public async Task<Result<CompanyDealDetailDto>> Handle(CreateCompanyDealCommand r, CancellationToken ct)
     {
         if (currentUser.UserId is not { } creatorId) return CommonErrors.Unauthorized;
+
+        // Only a company account creates a company deal: the company enters
+        // all the data and the buyer only accepts or rejects it.
+        var creator = await db.Users.FirstOrDefaultAsync(u => u.Id == creatorId, ct);
+        if (creator is null) return CommonErrors.Unauthorized;
+        if (creator.Type != UserType.Company) return CompanyDealErrors.CreatorMustBeCompany;
 
         var counterparty = await UserLookup.FindByPhoneOrCodeAsync(db, r.CounterpartyPhoneOrCode, ct);
         if (counterparty is null) return CompanyDealErrors.CounterpartyNotFound;

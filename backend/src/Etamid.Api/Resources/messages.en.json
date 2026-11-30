@@ -181,6 +181,7 @@
   "COMPANY_PENALTY_NOT_FOUND": "The requested penalty was not found.",
   "COMPANY_DEAL_INVALID_STATE": "This action cannot be performed in the company deal's current state.",
   "COMPANY_DEAL_ACTION_NOT_ALLOWED": "You are not allowed to perform this action on the company deal.",
+  "COMPANY_DEAL_CREATOR_MUST_BE_COMPANY": "Only company accounts can create company deals.",
   "COMPANY_ESCROW_NOT_FUNDED": "The installment has not been funded into escrow yet.",
   "COUNTERPARTY_NOT_FOUND": "The counterparty was not found or is not registered.",
   "COMPANY_DEAL_SAME_PARTIES": "You cannot be both parties of a company deal.",

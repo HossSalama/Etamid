@@ -544,6 +544,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var deals = (await Json(response)).GetProperty("data").EnumerateArray();
         var deal = deals.Single(item => item.GetProperty("id").GetInt64() == dealId);
         deal.GetProperty("status").GetString().Should().Be("pending_acceptance");
+        deal.GetProperty("description").GetString().Should().Be("iPhone in good condition");
         deal.GetProperty("role").GetString().Should().Be("seller");
     }
 

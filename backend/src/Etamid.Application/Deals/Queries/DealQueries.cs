@@ -103,7 +103,8 @@ public sealed class GetMyDealsHandler(IApplicationDbContext db, ICurrentUser cur
                 d.NeedShipping, company?.NameAr, company?.NameEn, addressText,
                 otherId,
                 DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
-                store?.StoreName);
+                store?.StoreName,
+                d.Description);
         }).ToList();
 
         return new PagedResult<DealSummaryDto>(items, page, pageSize, total);
