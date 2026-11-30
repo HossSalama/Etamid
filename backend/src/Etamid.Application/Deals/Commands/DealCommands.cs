@@ -24,7 +24,7 @@ public sealed record CreateDealCommand(
     string Title, string BuyerPhoneOrCode, string Description, decimal Amount,
     int DurationValue, string DurationUnit, bool NeedShipping,
     long? ShippingCompanyId, bool AcceptTerms,
-    string? ImagePublicId = null) : IRequest<Result<DealDetailDto>>;
+    string? ImagePublicId = null, string? DealDetails = null) : IRequest<Result<DealDetailDto>>;
 
 public sealed class CreateDealValidator : AbstractValidator<CreateDealCommand>
 {
@@ -33,6 +33,7 @@ public sealed class CreateDealValidator : AbstractValidator<CreateDealCommand>
         RuleFor(x => x.Title).MustBeRequired(150);
         RuleFor(x => x.BuyerPhoneOrCode).MustBeRequired(50);
         RuleFor(x => x.Description).MustBeRequired(200);
+        RuleFor(x => x.DealDetails!).MaximumLength(2000).WithErrorCode("TOO_LONG").When(x => x.DealDetails is not null);
         // Minimum is the platform fee (platform_fee_amount, default 50 SAR): the
         // seller's net is Amount - fee, and Deal.Accept already rejects Amount <= fee
         // with DEAL_AMOUNT_TOO_LOW, so a deal at or below the fee could never be accepted.
@@ -95,7 +96,7 @@ public sealed class CreateDealHandler(IApplicationDbContext db, ICurrentUser cur
         var created = Deal.Create(
             buyer.Id, sellerId, r.Title, r.Description, r.Amount, r.DurationValue, unit,
             r.NeedShipping, r.ShippingCompanyId, null, imageFileId,
-            settings.Currency, now, settings.RespondWindow);
+            settings.Currency, now, settings.RespondWindow, dealDetails: r.DealDetails);
         if (created.IsFailure) return created.Error;
 
         db.Deals.Add(created.Value);

@@ -167,6 +167,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         accepted.GetProperty("feeAmount").GetDecimal().Should().Be(50m);
         accepted.GetProperty("sellerNetAmount").GetDecimal().Should().Be(950m);
         accepted.GetProperty("contractHash").GetString().Should().NotBeNullOrEmpty();
+        accepted.GetProperty("dealDetails").ValueKind.Should().Be(JsonValueKind.Null);
 
         var providerPaymentId = await StartFunding(buyer, id);
         (await StatusOf(buyer, id)).Should().Be("awaiting_funding", "only the signed webhook funds a deal");
@@ -546,6 +547,27 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         deal.GetProperty("status").GetString().Should().Be("pending_acceptance");
         deal.GetProperty("description").GetString().Should().Be("iPhone in good condition");
         deal.GetProperty("role").GetString().Should().Be("seller");
+    }
+
+    [Fact]
+    public async Task Deal_detail_returns_deal_details_and_viewer_wallet_balance()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "Short summary",
+            dealDetails = "Full condition report: battery health 100%, original box and charger included, no scratches.",
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var id = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        var detail = (await Json(await buyer.Client.GetAsync($"/api/v1/deals/{id}"))).GetProperty("data");
+        detail.GetProperty("description").GetString().Should().Be("Short summary");
+        detail.GetProperty("dealDetails").GetString().Should().Be("Full condition report: battery health 100%, original box and charger included, no scratches.");
+        detail.GetProperty("walletAvailableBalance").GetDecimal().Should().Be(0m);
     }
 
     [Fact]

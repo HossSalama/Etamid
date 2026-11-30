@@ -15,6 +15,7 @@ public sealed class DealConfiguration : IEntityTypeConfiguration<Deal>
         b.Property(x => x.Number).HasDefaultValueSql("NEXT VALUE FOR DealNumbers");
         b.Property(x => x.Title).HasMaxLength(150);
         b.Property(x => x.Description).HasMaxLength(200);
+        b.Property(x => x.DealDetails).HasMaxLength(2000);
         b.Property(x => x.Currency).HasMaxLength(3);
         b.Property(x => x.ShippingAddressSnapshot).HasMaxLength(400);
         b.Property(x => x.PaymentMethodCode).HasMaxLength(30);

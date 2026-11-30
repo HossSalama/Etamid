@@ -49,6 +49,7 @@ public sealed class Deal : AuditableEntity<long>
     public long CreatedById { get; private set; }
     public string Title { get; private set; } = string.Empty;
     public string Description { get; private set; } = string.Empty;
+    public string? DealDetails { get; private set; }
     public decimal Amount { get; private set; }
     public decimal OriginalAmount { get; private set; }
     public string Currency { get; private set; } = "SAR";
@@ -97,7 +98,7 @@ public sealed class Deal : AuditableEntity<long>
         int durationValue, DurationUnit durationUnit, bool needShipping,
         long? shippingCompanyId, long? shippingAddressId, long? imageFileId,
         string currency, DateTime now, TimeSpan respondWindow,
-        string? shippingAddressSnapshot = null)
+        string? shippingAddressSnapshot = null, string? dealDetails = null)
     {
         if (buyerId == sellerId) return DealErrors.SameParties;
         if (amount <= 0 || decimal.Round(amount, 2) != amount) return DealErrors.AmountInvalid;
@@ -110,6 +111,7 @@ public sealed class Deal : AuditableEntity<long>
             CreatedById = sellerId,
             Title = title.Trim(),
             Description = description.Trim(),
+            DealDetails = string.IsNullOrWhiteSpace(dealDetails) ? null : dealDetails.Trim(),
             Amount = amount,
             OriginalAmount = amount,
             Currency = currency,
