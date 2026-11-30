@@ -46,7 +46,7 @@ public sealed record DealDetailDto(
     string? ImageUrl = null, string? DealAvatar = null,
     string? ShippingCompanyNameAr = null, string? ShippingCompanyNameEn = null,
     string? ShippingAddressText = null,
-    DealBadgeDto? Badge = null);
+    DealBadgeDto? Badge = null, string? DealDetails = null, decimal WalletAvailableBalance = 0m);
 
 public sealed record FundSessionDto(
     Guid PaymentId, long DealId, string Status, decimal Amount, string Currency,

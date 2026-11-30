@@ -68,6 +68,11 @@ internal static class DealMapper
         var (companyAr, companyEn, addressText) =
             await ShippingInfoAsync(db, d, ct);
 
+        // The viewer's wallet balance, for the payment choice on the deal screen:
+        // same value Home shows (0 when the wallet is not activated yet).
+        var wallet = await db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == viewerId, ct);
+        var walletAvailableBalance = wallet is { Activated: true } ? wallet.AvailableBalance : 0m;
+
         // DealAvatar is the deal's product image under the name the Flutter app
         // asks for — deliberately the same value as ImageUrl, not a second image.
         return new DealDetailDto(
@@ -81,7 +86,8 @@ internal static class DealMapper
             d.ContractHash, pendingEdit is null ? null : MapEdit(pendingEdit, d),
             DealActions.For(d, viewerId, now, pendingEdit, alreadyRated), timeline, imageUrl, imageUrl,
             companyAr, companyEn, addressText,
-            DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now));
+            DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
+            d.DealDetails, walletAvailableBalance);
     }
 
     /// <summary>
