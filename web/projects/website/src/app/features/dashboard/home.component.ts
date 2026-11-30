@@ -2356,9 +2356,7 @@ export class HomeComponent {
   }
 
   confirmAcceptDeal(id: string): void {
-    const addressId = this.selectedAcceptAddressId();
-    if (!addressId) return;
-    this.submitAccept(id, addressId);
+    this.submitAccept(id);
   }
 
   cancelAcceptAddress(): void {
@@ -2377,12 +2375,12 @@ export class HomeComponent {
     return [tag, location || address.fullText].filter(Boolean).join(' — ');
   }
 
-  private submitAccept(id: string, shippingAddressId: number | null): void {
+  private submitAccept(id: string): void {
     if (this.isProcessingDeal()) return;
     this.isAcceptingDeal.set(id);
     this.isProcessingDeal.set(id);
     this.dealActionError.set(null);
-    this.dealsApi.acceptDeal(Number(id), shippingAddressId).subscribe({
+    this.dealsApi.acceptDeal(Number(id)).subscribe({
       next: (response) => {
         this.isAcceptingDeal.set(null);
         this.isProcessingDeal.set(null);

@@ -112,14 +112,11 @@ public sealed class CreateDealHandler(IApplicationDbContext db, ICurrentUser cur
 }
 
 // ======================================================================= Accept
-// The buyer accepts — and supplies the delivery address for a shipping deal,
-// which is frozen into the deal here (see Deal.Accept).
-public sealed record AcceptDealCommand(long DealId, bool AcceptTerms, long? ShippingAddressId = null) : IRequest<Result<DealDetailDto>>;
-
-public sealed class AcceptDealValidator : AbstractValidator<AcceptDealCommand>
-{
-    public AcceptDealValidator() => RuleFor(x => x.AcceptTerms).Equal(true).WithErrorCode("TERMS_NOT_ACCEPTED");
-}
+// Accept takes no body: the buyer accepts by calling the endpoint, with no
+// terms checkbox and no delivery address. The delivery address used to be
+// supplied here and frozen into the deal; shipping is moving to the shipping
+// carrier APIs instead, so the address is collected there, not at accept.
+public sealed record AcceptDealCommand(long DealId) : IRequest<Result<DealDetailDto>>;
 
 public sealed class AcceptDealHandler(IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files, NotificationService notifications)
     : IRequestHandler<AcceptDealCommand, Result<DealDetailDto>>
@@ -135,27 +132,11 @@ public sealed class AcceptDealHandler(IApplicationDbContext db, ICurrentUser cur
         if (await db.DealEditRequests.AnyAsync(e => e.DealId == deal.Id && e.Status == EditStatus.Pending, ct))
             return DealErrors.InvalidState;
 
-        // The buyer supplies the delivery address here and it is frozen into the
-        // deal: the snapshot is what the seller ships to, even if the buyer later
-        // edits or deletes the saved address.
-        long? shippingAddressId = null;
-        string? shippingAddressSnapshot = null;
-        if (deal.NeedShipping)
-        {
-            if (r.ShippingAddressId is not { } addressId)
-                return Error.Validation("REQUIRED", "shippingAddressId");
-            var address = await db.Addresses.FirstOrDefaultAsync(a => a.Id == addressId && a.UserId == userId, ct);
-            if (address is null)
-                return Error.Validation("INVALID_VALUE", "shippingAddressId");
-            shippingAddressId = addressId;
-            shippingAddressSnapshot = DealMapper.ShippingSnapshotText(address);
-        }
-
         var settings = await DealSettings.LoadAsync(db, ct);
         var now = clock.UtcNow;
 
         // Accept freezes price, duration and terms into the digital contract (snapshot + hash).
-        var accepted = deal.Accept(userId, settings.PlatformFee, now, settings.FundingWindow, shippingAddressId, shippingAddressSnapshot);
+        var accepted = deal.Accept(userId, settings.PlatformFee, now, settings.FundingWindow);
         if (accepted.IsFailure) return accepted.Error;
 
         notifications.Create(deal.SellerId, NotificationType.DealAccepted,

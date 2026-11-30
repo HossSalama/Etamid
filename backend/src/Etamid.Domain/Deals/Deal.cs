@@ -144,7 +144,10 @@ public sealed class Deal : AuditableEntity<long>
         if (Status != DealStatus.PendingAcceptance) return DealErrors.InvalidState;
         if (now > RespondDeadlineAt) return DealErrors.ResponseExpired;
         if (feeAmount < 0 || feeAmount >= Amount) return DealErrors.AmountTooLow;
-        if (NeedShipping && shippingAddressId is null) return DealErrors.InvalidState;
+        // No delivery address is required at accept anymore: the address used
+        // to be supplied here and frozen into the deal, but shipping is moving
+        // to the shipping carrier APIs, so the address is collected there.
+        // The optional parameters stay as the seam the shipping flow will use.
 
         FeeAmount = feeAmount;
         SellerNetAmount = Amount - feeAmount;

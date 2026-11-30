@@ -492,19 +492,10 @@ export class DealsService {
   }
 
   // acceptTerms is the buyer's REAL checkbox value from the accept page.
-  // It must never be hardcoded true: the backend validates it
-  // (TERMS_NOT_ACCEPTED) and records it as the buyer's consent to the deal.
-  // The default is false on purpose — a caller that forgets to pass it fails
-  // closed instead of recording consent nobody gave.
-  acceptDeal(
-    id: number,
-    shippingAddressId?: number | null,
-    acceptTerms = false,
-  ): Observable<ApiResponse<unknown>> {
-    return this.http.post<ApiResponse<unknown>>(`${this.baseUrl}/deals/${id}/accept`, {
-      acceptTerms,
-      ...(shippingAddressId ? { shippingAddressId } : {}),
-    });
+  // Accept takes no body: no terms flag, no delivery address (shipping
+  // moves to the shipping carrier APIs). Posts null like cancelDeal does.
+  acceptDeal(id: number): Observable<ApiResponse<unknown>> {
+    return this.http.post<ApiResponse<unknown>>(`${this.baseUrl}/deals/${id}/accept`, null);
   }
 
   rejectDeal(id: number, reasonId: number, note?: string): Observable<ApiResponse<unknown>> {

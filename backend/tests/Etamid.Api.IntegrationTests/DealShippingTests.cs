@@ -9,11 +9,10 @@ namespace Etamid.Api.IntegrationTests;
 
 /// <summary>
 /// Shipping, seller-first (no tracking in v1):
-/// - only the seller creates the deal and picks the carrier; the buyer
-///   supplies the delivery address when accepting, and it is frozen into
-///   the deal then — later edits and deletion of the saved address do not
-///   change it;
-/// - accepting a shipping deal without an address is rejected;
+/// - only the seller creates the deal and picks the carrier;
+/// - accepting takes no body and no delivery address: the address used to be
+///   supplied at accept and frozen into the deal, but shipping is moving to
+///   the shipping carrier APIs, so the address is collected there instead;
 /// - delivering needs no tracking number, and the tracking endpoint is gone:
 ///   delivery ends with the buyer's receipt confirmation.
 /// </summary>
@@ -68,17 +67,6 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         return companies[0].GetProperty("id").GetInt64();
     }
 
-    private static async Task<long> NewAddress(Party buyer, string city = "Riyadh")
-    {
-        var r = await buyer.Client.PostAsJsonAsync("/api/v1/me/addresses", new
-        {
-            label = "Home", recipientName = "Ahmed", recipientPhone = "0501234567", city,
-            district = "Olaya", street = "King Fahd Rd", buildingNo = "12", postalCode = "12211"
-        });
-        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
-        return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
-    }
-
     private static async Task<long> CreateShippingDeal(Party seller, Party buyer, long companyId)
     {
         var r = await Post(seller.Client, "/api/v1/deals", new
@@ -91,17 +79,16 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
     }
 
-    private static async Task AcceptWithAddress(Party buyer, long dealId, long addressId)
+    private static async Task AcceptDeal(Party buyer, long dealId)
     {
-        var r = await Post(buyer.Client, $"/api/v1/deals/{dealId}/accept",
-            new { acceptTerms = true, shippingAddressId = addressId });
+        var r = await Post(buyer.Client, $"/api/v1/deals/{dealId}/accept");
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
     }
 
-    private async Task<long> FundedShippingDeal(Party buyer, Party seller, long companyId, long addressId)
+    private async Task<long> FundedShippingDeal(Party buyer, Party seller, long companyId)
     {
         var id = await CreateShippingDeal(seller, buyer, companyId);
-        await AcceptWithAddress(buyer, id, addressId);
+        await AcceptDeal(buyer, id);
         var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund", null, Key());
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
         var providerPaymentId = (await Json(fund)).GetProperty("data").GetProperty("providerPaymentId").GetString()!;
@@ -123,56 +110,38 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
     }
 
     [Fact]
-    public async Task Shipping_address_is_frozen_at_acceptance_and_survives_edit_and_delete()
+    public async Task Accepting_a_shipping_deal_leaves_no_delivery_address()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
         var companyId = await ShippingCompanyId(buyer);
-        var addressId = await NewAddress(buyer, "Riyadh");
 
         var id = await CreateShippingDeal(seller, buyer, companyId);
 
         // No address on the deal before the buyer accepts.
         (await DealDetail(buyer, id)).GetProperty("shippingAddressId").ValueKind.Should().Be(JsonValueKind.Null);
 
-        await AcceptWithAddress(buyer, id, addressId);
+        await AcceptDeal(buyer, id);
 
-        var created = await DealDetail(buyer, id);
-        created.GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
-        created.GetProperty("shippingAddressText").GetString().Should().Contain("Ahmed");
-        created.GetProperty("shippingCompanyNameAr").GetString().Should().NotBeNullOrEmpty();
-
-        // Editing the saved address must not rewrite the deal's frozen address.
-        var update = await buyer.Client.PutAsJsonAsync($"/api/v1/me/addresses/{addressId}", new
-        {
-            label = "Home", recipientName = "Ahmed", recipientPhone = "0501234567", city = "Dammam",
-            district = "Olaya", street = "King Fahd Rd", buildingNo = "12", postalCode = "12211"
-        });
-        update.StatusCode.Should().Be(HttpStatusCode.OK, await update.Content.ReadAsStringAsync());
-        (await DealDetail(buyer, id)).GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
-        (await DealDetail(buyer, id)).GetProperty("shippingAddressText").GetString().Should().NotContain("Dammam");
-
-        // Deleting the saved address must not erase it from the deal either.
-        (await buyer.Client.DeleteAsync($"/api/v1/me/addresses/{addressId}")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await DealDetail(buyer, id)).GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
+        // Accept takes no delivery address anymore (shipping moves to the
+        // shipping carrier APIs): the deal is accepted with no address set.
+        var accepted = await DealDetail(buyer, id);
+        accepted.GetProperty("status").GetString().Should().Be("awaiting_funding");
+        accepted.GetProperty("shippingAddressId").ValueKind.Should().Be(JsonValueKind.Null);
+        accepted.GetProperty("shippingAddressText").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]
-    public async Task Accepting_a_shipping_deal_without_an_address_is_rejected()
+    public async Task Accepting_a_shipping_deal_without_an_address_succeeds()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
         var companyId = await ShippingCompanyId(buyer);
-        var addressId = await NewAddress(buyer);
         var id = await CreateShippingDeal(seller, buyer, companyId);
 
-        var noAddress = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { acceptTerms = true });
-        noAddress.StatusCode.Should().Be(HttpStatusCode.OK, await noAddress.Content.ReadAsStringAsync());
-        (await ErrorCode(noAddress)).Should().Be("REQUIRED");
-        (await Json(noAddress)).GetProperty("errors")[0].GetProperty("field").GetString().Should().Be("shippingAddressId");
-
-        // The deal is still pending: accepting with the address works.
-        await AcceptWithAddress(buyer, id, addressId);
+        // Accept takes no body at all now — no terms flag, no address.
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept");
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
         (await DealDetail(buyer, id)).GetProperty("status").GetString().Should().Be("awaiting_funding");
     }
 
@@ -182,8 +151,7 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         var buyer = await NewUser();
         var seller = await NewUser();
         var companyId = await ShippingCompanyId(buyer);
-        var addressId = await NewAddress(buyer);
-        var id = await FundedShippingDeal(buyer, seller, companyId, addressId);
+        var id = await FundedShippingDeal(buyer, seller, companyId);
 
         (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
 

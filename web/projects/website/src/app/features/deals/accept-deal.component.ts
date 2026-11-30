@@ -216,50 +216,17 @@ import { AddressFormComponent } from '../../core/components/address-form/address
           </div>
         </section>
 
-        <!-- 2b. Deal terms — real consent. ONE checkbox for all 6 terms.
-             The terms start collapsed: the buyer taps the header to read
-             them, then ticks the box. The box gates the confirm button and
-             its value is what gets sent to the backend (before this,
-             acceptTerms was hardcoded true). -->
-        <section class="terms-card">
-          <button type="button" class="terms-toggle" (click)="showTerms.update((v) => !v)" [attr.aria-expanded]="showTerms()">
-            <span class="terms-title">{{ lang.t('deal_accept_terms_title') }}</span>
-            <svg class="terms-chevron" [class.expanded]="showTerms()" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#eb5757" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </button>
-          @if (showTerms()) {
-            <ul class="terms-list">
-              <li>{{ lang.t('deal_terms_1') }}</li>
-              <li>{{ lang.t('deal_terms_2') }}</li>
-              <li>{{ lang.t('deal_terms_3') }}</li>
-              <li>{{ lang.t('deal_terms_4') }}</li>
-              <li>{{ lang.t('deal_terms_5') }}</li>
-              <li>{{ lang.t('deal_terms_6') }}</li>
-            </ul>
-            <a routerLink="/terms" class="terms-link">{{ lang.t('deal_detail_terms_link') }}</a>
-          }
-          <label class="terms-agree-row">
-            <input type="checkbox" [checked]="acceptedTerms()" (change)="acceptedTerms.set($any($event.target).checked)" />
-            <span>{{ lang.t('deal_accept_agree') }}</span>
-          </label>
-        </section>
-
         <!-- 3. Bottom Black Action Button: "أعتمد" -->
         <div class="bottom-action-container">
           <button
             type="button"
             class="btn-figma-confirm"
-            [disabled]="isProcessing() || !acceptedTerms()"
+            [disabled]="isProcessing()"
             (click)="confirmAccept()"
           >
             {{ isProcessing() ? (lang.isAr() ? 'جاري الاعتماد...' : 'Processing...') : (lang.isAr() ? 'أعتمد' : 'Confirm') }}
           </button>
         </div>
-
-        @if (!acceptedTerms()) {
-          <p class="terms-hint" role="note">{{ lang.t('register_terms_error') }}</p>
-        }
 
         @if (actionError()) {
           <div class="error-toast" role="alert">
@@ -768,100 +735,6 @@ import { AddressFormComponent } from '../../core/components/address-form/address
       font-weight: 800;
       text-decoration: none;
     }
-
-    /* 2b. Terms card (new) */
-    .terms-card {
-      background: #ffffff;
-      border-radius: 22px;
-      border: 1px solid #e5e7eb;
-      box-shadow: 0 6px 20px rgba(17, 24, 39, 0.04);
-      padding: 1.15rem 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.85rem;
-    }
-
-    .terms-title {
-      font-size: 1.05rem;
-      font-weight: 850;
-      color: #111827;
-      margin: 0;
-    }
-
-    /* Tap the header to read the terms (they start collapsed). */
-    .terms-toggle {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.75rem;
-      width: 100%;
-      background: none;
-      border: none;
-      padding: 0;
-      font-family: inherit;
-      cursor: pointer;
-      text-align: start;
-    }
-
-    .terms-chevron {
-      flex-shrink: 0;
-      transition: transform 0.2s ease;
-
-      &.expanded {
-        transform: rotate(180deg);
-      }
-    }
-
-    .terms-list {
-      margin: 0;
-      padding-inline-start: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-
-      li {
-        color: #4b5563;
-        font-size: 0.86rem;
-        line-height: 1.6;
-        font-weight: 600;
-      }
-    }
-
-    .terms-agree-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 0.6rem;
-      cursor: pointer;
-      font-size: 0.92rem;
-      font-weight: 800;
-      color: #111827;
-      line-height: 1.5;
-
-      input[type='checkbox'] {
-        width: 20px;
-        height: 20px;
-        flex-shrink: 0;
-        margin-top: 0.1rem;
-        accent-color: #eb5757;
-        cursor: pointer;
-      }
-    }
-
-    .terms-link {
-      color: #eb5757;
-      font-size: 0.85rem;
-      font-weight: 800;
-      text-decoration: none;
-      align-self: flex-start;
-    }
-
-    .terms-hint {
-      margin: 0;
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: #6b7280;
-      text-align: center;
-    }
   `],
 })
 export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
@@ -891,11 +764,6 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly isLoadingDeal = signal(false);
   /** Set when the deal cannot be loaded — the page shows an error, not the deal screens. */
   protected readonly dealLoadError = signal<string | null>(null);
-  /** Real terms consent. Starts unchecked; the confirm button is gated on it
-      and its value is what is sent to the backend. */
-  protected readonly acceptedTerms = signal(false);
-  /** Terms list collapsed until the buyer taps the header to read them. */
-  protected readonly showTerms = signal(false);
 
   /** Location tapped on the top map (or from "my location"), to prefill the form with. */
   protected readonly pendingLocation = signal<{ latitude: number; longitude: number } | null>(null);
@@ -1219,32 +1087,12 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
       this.actionError.set('deal_detail_load_error');
       return;
     }
-    // Real consent: the checkbox value is what the backend records.
-    // Before this, acceptTerms was hardcoded true in the service, so the
-    // backend recorded consent the buyer never gave.
-    if (!this.acceptedTerms()) {
-      this.actionError.set('register_terms_error');
-      return;
-    }
-    // Shipping deal with no address selected: the backend would reject the
-    // accept (REQUIRED / shippingAddressId), so don't send a request that
-    // is guaranteed to fail — ask for the address instead, and open the
-    // add-address form for it right away.
-    if (d?.needShipping && this.selectedAddressId() === null) {
-      this.actionError.set('addresses_needed_for_deal');
-      this.showAddressList.set(false);
-      if (this.addresses().length < 10) {
-        this.showAddAddress.set(true);
-        this.scrollToAddForm();
-      }
-      return;
-    }
     this.isProcessing.set(true);
     this.actionError.set(null);
 
-    const addressId = d?.needShipping ? this.selectedAddressId() : (this.selectedAddressId() ?? null);
-
-    this.dealsApi.acceptDeal(this.dealId, addressId, this.acceptedTerms()).subscribe({
+    // Accept takes no body: no terms flag, no delivery address (shipping
+    // moves to the shipping carrier APIs).
+    this.dealsApi.acceptDeal(this.dealId).subscribe({
       next: (res) => {
         this.isProcessing.set(false);
         if (!res.success) {
