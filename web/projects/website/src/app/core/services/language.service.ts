@@ -298,9 +298,10 @@ export class LanguageService {
 
       // Seller store
       store_rating: 'التقييم',
-      store_reviews: 'التقييمات',
+      store_reviews: 'تقييمات المستخدمين',
       store_successful_deals: 'صفقات ناجحة',
       store_no_reviews: 'لا توجد تقييمات بعد.',
+      store_whatsapp: 'تواصل عبر واتساب',
       store_load_more: 'عرض المزيد',
       store_loading: 'جارٍ تحميل المتجر...',
       store_not_found: 'المتجر غير موجود.',
@@ -1163,9 +1164,10 @@ export class LanguageService {
 
       // Seller store
       store_rating: 'Rating',
-      store_reviews: 'Reviews',
+      store_reviews: 'User reviews',
       store_successful_deals: 'Successful deals',
       store_no_reviews: 'No reviews yet.',
+      store_whatsapp: 'Chat on WhatsApp',
       store_load_more: 'Load more',
       store_loading: 'Loading store...',
       store_not_found: 'Store not found.',

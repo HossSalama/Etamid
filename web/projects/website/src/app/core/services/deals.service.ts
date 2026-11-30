@@ -206,6 +206,9 @@ export interface ProposeEditRequest {
 export interface SellerStore {
   sellerId: number;
   sellerName: string;
+  avatarUrl: string | null;
+  nafathVerified: boolean;
+  sellerWhatsapp: string;
   storeName: string | null;
   categoryId: number | null;
   category: string | null;
@@ -239,7 +242,21 @@ export interface SellerReview {
   stars: number;
   comment: string | null;
   raterName: string;
+  raterAvatarUrl: string | null;
+  raterVerified: boolean;
   createdAt: string;
+}
+
+/// One call for a seller's whole store page (GET /sellers/{id}/reviews):
+/// the store itself plus its visible reviews, paged.
+export interface StorePage {
+  store: SellerStore;
+  reviews: {
+    items: SellerReview[];
+    page: number;
+    pageSize: number;
+    total: number;
+  };
 }
 
 export interface Product {
@@ -603,8 +620,8 @@ export class DealsService {
     return this.http.get<ApiResponse<SellerStore>>(`${this.baseUrl}/sellers/${sellerId}/store`);
   }
 
-  getSellerReviews(sellerId: number, page = 1, pageSize = 20): Observable<ApiResponse<SellerReview[]>> {
-    return this.http.get<ApiResponse<SellerReview[]>>(`${this.baseUrl}/sellers/${sellerId}/reviews`, {
+  getSellerReviews(sellerId: number, page = 1, pageSize = 20): Observable<ApiResponse<StorePage>> {
+    return this.http.get<ApiResponse<StorePage>>(`${this.baseUrl}/sellers/${sellerId}/reviews`, {
       params: { page, pageSize },
     });
   }
