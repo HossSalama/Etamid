@@ -118,4 +118,52 @@ public class DefaultAddressTests(EtamidFactory factory) : IClassFixture<EtamidFa
         body.GetProperty("success").GetBoolean().Should().BeFalse();
         body.GetProperty("errors")[0].GetProperty("code").GetString().Should().Be("UNAUTHORIZED");
     }
+
+    [Fact]
+    public async Task Add_address_without_recipient_or_city_fills_them_from_the_profile_and_stores_floor()
+    {
+        var who = await NewUser();
+
+        // The app's form sends only the map fields: no recipient, no city, floor included.
+        var r = await who.Client.PostAsJsonAsync("/api/v1/me/addresses", new
+        {
+            label = "البيت",
+            street = "King Fahd Road",
+            buildingNo = "12",
+            additionalNo = "1234",
+            floor = "325",
+            latitude = 24.7136m,
+            longitude = 46.6753m
+        });
+        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+        var data = (await Json(r)).GetProperty("data");
+        data.GetProperty("floor").GetString().Should().Be("325");
+        data.GetProperty("city").GetString().Should().BeEmpty();
+        data.GetProperty("recipientPhone").GetString().Should().Be(who.Phone);
+
+        var me = (await Json(await who.Client.GetAsync("/api/v1/me"))).GetProperty("data");
+        data.GetProperty("recipientName").GetString().Should().Be(me.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Explicit_recipient_and_city_win_over_the_profile()
+    {
+        var who = await NewUser();
+
+        var r = await who.Client.PostAsJsonAsync("/api/v1/me/addresses", new
+        {
+            label = "الشغل",
+            recipientName = "Someone Else",
+            recipientPhone = "0501234567",
+            city = "Jeddah",
+            street = "King Fahd Road",
+            buildingNo = "12"
+        });
+        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+        var data = (await Json(r)).GetProperty("data");
+        data.GetProperty("recipientName").GetString().Should().Be("Someone Else");
+        data.GetProperty("recipientPhone").GetString().Should().Be("0501234567");
+        data.GetProperty("city").GetString().Should().Be("Jeddah");
+        data.GetProperty("floor").ValueKind.Should().Be(JsonValueKind.Null);
+    }
 }

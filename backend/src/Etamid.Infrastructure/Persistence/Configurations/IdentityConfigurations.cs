@@ -82,6 +82,7 @@ public sealed class AddressConfiguration : IEntityTypeConfiguration<Address>
         b.Property(x => x.BuildingNo).HasMaxLength(20);
         b.Property(x => x.PostalCode).HasMaxLength(10);
         b.Property(x => x.AdditionalNo).HasMaxLength(10);
+        b.Property(x => x.Floor).HasMaxLength(10);
         b.Property(x => x.FullText).HasMaxLength(300);
         b.Property(x => x.Latitude).HasPrecision(9, 6);
         b.Property(x => x.Longitude).HasPrecision(9, 6);

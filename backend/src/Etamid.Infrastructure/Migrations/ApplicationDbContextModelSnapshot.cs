@@ -2253,6 +2253,10 @@ namespace Etamid.Infrastructure.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("nvarchar(80)");
 
+                    b.Property<string>("Floor")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<string>("FullText")
                         .IsRequired()
                         .HasMaxLength(300)

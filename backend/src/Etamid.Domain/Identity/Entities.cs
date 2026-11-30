@@ -53,6 +53,7 @@ public sealed class Address : SoftDeletableEntity<long>
     public string? BuildingNo { get; set; }
     public string? PostalCode { get; set; }
     public string? AdditionalNo { get; set; }
+    public string? Floor { get; set; }
     public string FullText { get; set; } = string.Empty;
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }

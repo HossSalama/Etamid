@@ -12,7 +12,7 @@ namespace Etamid.Application.Identity.Commands;
 
 public sealed record AddressDto(
     long Id, string? Label, string RecipientName, string RecipientPhone, string City, string? District, string? Street,
-    string? BuildingNo, string? PostalCode, string? AdditionalNo, string FullText, decimal? Latitude, decimal? Longitude, bool IsDefault);
+    string? BuildingNo, string? PostalCode, string? AdditionalNo, string? Floor, string FullText, decimal? Latitude, decimal? Longitude, bool IsDefault);
 
 internal static class AddressMapper
 {
@@ -22,7 +22,7 @@ internal static class AddressMapper
     {
         var phone = PhoneNumber.TryParse(a.RecipientPhone, out var p) ? p!.Local : a.RecipientPhone;
         return new AddressDto(a.Id, a.Label, a.RecipientName, phone, a.City, a.District, a.Street, a.BuildingNo,
-            a.PostalCode, a.AdditionalNo, a.FullText, a.Latitude, a.Longitude, a.IsDefault);
+            a.PostalCode, a.AdditionalNo, a.Floor, a.FullText, a.Latitude, a.Longitude, a.IsDefault);
     }
 
     public static string FullText(string city, string? district, string? street, string? buildingNo, string? postalCode)
@@ -32,7 +32,7 @@ internal static class AddressMapper
         return string.Join("، ", parts!.Select(s => s!.Trim()));
     }
 
-    public static void Fill(Address a, string? Label, string RecipientName, string RecipientPhone, string City, string? District, string? Street, string? BuildingNo, string? PostalCode, string? AdditionalNo, decimal? Latitude, decimal? Longitude)
+    public static void Fill(Address a, string? Label, string RecipientName, string RecipientPhone, string City, string? District, string? Street, string? BuildingNo, string? PostalCode, string? AdditionalNo, string? Floor, decimal? Latitude, decimal? Longitude)
     {
         a.Label = Clean(Label);
         a.RecipientName = RecipientName.Trim();
@@ -43,9 +43,28 @@ internal static class AddressMapper
         a.BuildingNo = Clean(BuildingNo);
         a.PostalCode = Clean(PostalCode);
         a.AdditionalNo = Clean(AdditionalNo);
+        a.Floor = Clean(Floor);
         a.Latitude = Latitude;
         a.Longitude = Longitude;
         a.FullText = FullText(a.City, a.District, a.Street, a.BuildingNo, a.PostalCode);
+    }
+
+    /// <summary>
+    /// The app's address form sends no recipient or city: the server fills them
+    /// from the profile (name + phone) and leaves the city empty. Explicit values
+    /// always win; the profile is only read when something is missing.
+    /// </summary>
+    public static async Task<(string RecipientName, string RecipientPhone, string City)> ResolveRecipientAsync(
+        IApplicationDbContext db, long userId, string? recipientName, string? recipientPhone, string? city, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(recipientName) && !string.IsNullOrWhiteSpace(recipientPhone) && !string.IsNullOrWhiteSpace(city))
+            return (recipientName!, recipientPhone!, city!);
+        var user = await db.Users.AsNoTracking().Where(u => u.Id == userId)
+            .Select(u => new { u.Name, u.PhoneNormalized }).FirstOrDefaultAsync(ct);
+        return (
+            string.IsNullOrWhiteSpace(recipientName) ? user?.Name ?? string.Empty : recipientName,
+            string.IsNullOrWhiteSpace(recipientPhone) ? user?.PhoneNormalized ?? string.Empty : recipientPhone,
+            string.IsNullOrWhiteSpace(city) ? string.Empty : city);
     }
 
     private static string? Clean(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
@@ -91,21 +110,22 @@ public sealed class GetDefaultAddressHandler(IApplicationDbContext db, ICurrentU
 }
 
 // ---------- Add
-public sealed record AddAddressCommand(string? Label, string RecipientName, string RecipientPhone, string City, string? District, string? Street, string? BuildingNo, string? PostalCode, string? AdditionalNo, decimal? Latitude, decimal? Longitude) : IRequest<Result<AddressDto>>;
+public sealed record AddAddressCommand(string? Label = null, string? RecipientName = null, string? RecipientPhone = null, string? City = null, string? District = null, string? Street = null, string? BuildingNo = null, string? PostalCode = null, string? AdditionalNo = null, string? Floor = null, decimal? Latitude = null, decimal? Longitude = null) : IRequest<Result<AddressDto>>;
 
 public sealed class AddAddressValidator : AbstractValidator<AddAddressCommand>
 {
     public AddAddressValidator()
     {
         RuleFor(x => x.Label!).MaximumLength(50).WithErrorCode("TOO_LONG").When(x => x.Label is not null);
-        RuleFor(x => x.RecipientName).MustBeRequired(150);
-        RuleFor(x => x.RecipientPhone).MustBeSaudiPhone();
-        RuleFor(x => x.City).MustBeRequired(80);
+        RuleFor(x => x.RecipientName!).MaximumLength(150).WithErrorCode("TOO_LONG").When(x => x.RecipientName is not null);
+        RuleFor(x => x.RecipientPhone!).Must(p => PhoneNumber.TryParse(p, out _)).WithErrorCode("INVALID_PHONE").When(x => x.RecipientPhone is not null);
+        RuleFor(x => x.City!).MaximumLength(80).WithErrorCode("TOO_LONG").When(x => x.City is not null);
         RuleFor(x => x.District!).MaximumLength(80).WithErrorCode("TOO_LONG").When(x => x.District is not null);
         RuleFor(x => x.Street!).MaximumLength(150).WithErrorCode("TOO_LONG").When(x => x.Street is not null);
         RuleFor(x => x.BuildingNo!).MaximumLength(20).WithErrorCode("TOO_LONG").When(x => x.BuildingNo is not null);
         RuleFor(x => x.PostalCode!).MaximumLength(10).WithErrorCode("TOO_LONG").When(x => x.PostalCode is not null);
         RuleFor(x => x.AdditionalNo!).MaximumLength(10).WithErrorCode("TOO_LONG").When(x => x.AdditionalNo is not null);
+        RuleFor(x => x.Floor!).MaximumLength(10).WithErrorCode("TOO_LONG").When(x => x.Floor is not null);
         RuleFor(x => x.Latitude!.Value).InclusiveBetween(-90m, 90m).WithErrorCode("INVALID_VALUE").When(x => x.Latitude.HasValue);
         RuleFor(x => x.Longitude!.Value).InclusiveBetween(-180m, 180m).WithErrorCode("INVALID_VALUE").When(x => x.Longitude.HasValue);
     }
@@ -121,8 +141,9 @@ public sealed class AddAddressHandler(IApplicationDbContext db, ICurrentUser cur
         var existing = await db.Addresses.Where(a => a.UserId == userId).CountAsync(ct);
         if (existing >= AddressMapper.MaxPerUser) return Error.Validation("ADDRESS_LIMIT_REACHED");
 
+        var (recipientName, recipientPhone, city) = await AddressMapper.ResolveRecipientAsync(db, userId, c.RecipientName, c.RecipientPhone, c.City, ct);
         var address = new Address { UserId = userId, IsDefault = existing == 0 };
-        AddressMapper.Fill(address, c.Label, c.RecipientName, c.RecipientPhone, c.City, c.District, c.Street, c.BuildingNo, c.PostalCode, c.AdditionalNo, c.Latitude, c.Longitude);
+        AddressMapper.Fill(address, c.Label, recipientName, recipientPhone, city, c.District, c.Street, c.BuildingNo, c.PostalCode, c.AdditionalNo, c.Floor, c.Latitude, c.Longitude);
         db.Addresses.Add(address);
         await db.SaveChangesAsync(ct);
 
@@ -131,21 +152,22 @@ public sealed class AddAddressHandler(IApplicationDbContext db, ICurrentUser cur
 }
 
 // ---------- Update (Id comes from the route)
-public sealed record UpdateAddressCommand(long Id, string? Label, string RecipientName, string RecipientPhone, string City, string? District, string? Street, string? BuildingNo, string? PostalCode, string? AdditionalNo, decimal? Latitude, decimal? Longitude) : IRequest<Result<AddressDto>>;
+public sealed record UpdateAddressCommand(long Id, string? Label = null, string? RecipientName = null, string? RecipientPhone = null, string? City = null, string? District = null, string? Street = null, string? BuildingNo = null, string? PostalCode = null, string? AdditionalNo = null, string? Floor = null, decimal? Latitude = null, decimal? Longitude = null) : IRequest<Result<AddressDto>>;
 
 public sealed class UpdateAddressValidator : AbstractValidator<UpdateAddressCommand>
 {
     public UpdateAddressValidator()
     {
         RuleFor(x => x.Label!).MaximumLength(50).WithErrorCode("TOO_LONG").When(x => x.Label is not null);
-        RuleFor(x => x.RecipientName).MustBeRequired(150);
-        RuleFor(x => x.RecipientPhone).MustBeSaudiPhone();
-        RuleFor(x => x.City).MustBeRequired(80);
+        RuleFor(x => x.RecipientName!).MaximumLength(150).WithErrorCode("TOO_LONG").When(x => x.RecipientName is not null);
+        RuleFor(x => x.RecipientPhone!).Must(p => PhoneNumber.TryParse(p, out _)).WithErrorCode("INVALID_PHONE").When(x => x.RecipientPhone is not null);
+        RuleFor(x => x.City!).MaximumLength(80).WithErrorCode("TOO_LONG").When(x => x.City is not null);
         RuleFor(x => x.District!).MaximumLength(80).WithErrorCode("TOO_LONG").When(x => x.District is not null);
         RuleFor(x => x.Street!).MaximumLength(150).WithErrorCode("TOO_LONG").When(x => x.Street is not null);
         RuleFor(x => x.BuildingNo!).MaximumLength(20).WithErrorCode("TOO_LONG").When(x => x.BuildingNo is not null);
         RuleFor(x => x.PostalCode!).MaximumLength(10).WithErrorCode("TOO_LONG").When(x => x.PostalCode is not null);
         RuleFor(x => x.AdditionalNo!).MaximumLength(10).WithErrorCode("TOO_LONG").When(x => x.AdditionalNo is not null);
+        RuleFor(x => x.Floor!).MaximumLength(10).WithErrorCode("TOO_LONG").When(x => x.Floor is not null);
         RuleFor(x => x.Latitude!.Value).InclusiveBetween(-90m, 90m).WithErrorCode("INVALID_VALUE").When(x => x.Latitude.HasValue);
         RuleFor(x => x.Longitude!.Value).InclusiveBetween(-180m, 180m).WithErrorCode("INVALID_VALUE").When(x => x.Longitude.HasValue);
     }
@@ -161,7 +183,8 @@ public sealed class UpdateAddressHandler(IApplicationDbContext db, ICurrentUser 
         var address = await db.Addresses.FirstOrDefaultAsync(a => a.Id == c.Id && a.UserId == userId, ct);
         if (address is null) return Error.NotFound("ADDRESS_NOT_FOUND");
 
-        AddressMapper.Fill(address, c.Label, c.RecipientName, c.RecipientPhone, c.City, c.District, c.Street, c.BuildingNo, c.PostalCode, c.AdditionalNo, c.Latitude, c.Longitude);
+        var (recipientName, recipientPhone, city) = await AddressMapper.ResolveRecipientAsync(db, userId, c.RecipientName, c.RecipientPhone, c.City, ct);
+        AddressMapper.Fill(address, c.Label, recipientName, recipientPhone, city, c.District, c.Street, c.BuildingNo, c.PostalCode, c.AdditionalNo, c.Floor, c.Latitude, c.Longitude);
         await db.SaveChangesAsync(ct);
 
         return AddressMapper.ToDto(address);
