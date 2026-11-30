@@ -64,6 +64,25 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
         return new Party(client, local);
     }
 
+    private async Task<Party> NewCompany()
+    {
+        var n = Interlocked.Increment(ref _counter);
+        var local = $"05067{n:D5}";
+        var email = $"opc.{n}@example.com";
+
+        var registration = await _anon.PostAsJsonAsync("/api/v1/auth/register/company",
+            new { companyName = "Operator Company " + n, ownerPhone = local, commercialRegNo = $"10{n:D7}", email, password = Password, acceptTerms = true });
+        registration.StatusCode.Should().Be(HttpStatusCode.Created, await registration.Content.ReadAsStringAsync());
+        var code = factory.Emails.CodeFor(email);
+        var verify = await _anon.PostAsJsonAsync("/api/v1/auth/otp/verify", new { phone = local, code });
+        verify.StatusCode.Should().Be(HttpStatusCode.OK, await verify.Content.ReadAsStringAsync());
+        var token = (await Json(verify)).GetProperty("data").GetProperty("accessToken").GetString()!;
+
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return new Party(client, local);
+    }
+
     private static async Task<HttpResponseMessage> Post(HttpClient c, string url, object? body = null, string? key = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body ?? new { }) };
@@ -139,7 +158,7 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
     /// <summary>A company-deal penalty in Applied status (10% of 1000, no grace days).</summary>
     private async Task<long> AppliedPenalty()
     {
-        var creator = await NewUser();
+        var creator = await NewCompany();
         var counterparty = await NewUser();
 
         var create = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
