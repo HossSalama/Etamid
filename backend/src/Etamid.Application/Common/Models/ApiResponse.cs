@@ -21,8 +21,8 @@ public sealed class ApiResponse
     public static ApiResponse Ok(object? data, string message, PageMeta? meta = null)
         => new() { Success = true, Message = message, Data = data, Meta = meta };
 
-    public static ApiResponse Fail(string message, IReadOnlyList<ApiError> errors)
-        => new() { Success = false, Message = message, Data = null, Errors = errors };
+    public static ApiResponse Fail(string message, IReadOnlyList<ApiError> errors, object? data = null)
+        => new() { Success = false, Message = message, Data = data, Errors = errors };
 }
 
 public sealed class ApiError
