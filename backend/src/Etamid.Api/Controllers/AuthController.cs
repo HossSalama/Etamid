@@ -1,4 +1,5 @@
 using Etamid.Application.Identity.Commands;
+using Etamid.Application.Identity.Errors;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -39,7 +40,14 @@ public sealed class AuthController : BaseApiController
     [AllowAnonymous]
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginCommand command, CancellationToken ct)
-        => Respond(await Sender.Send(command, ct), "LOGGED_IN");
+    {
+        var result = await Sender.Send(command, ct);
+        // A never-verified account is refused, but the app still needs the
+        // routing signal in data — the same flag a successful login carries.
+        if (result.IsFailure && result.Error.Code == IdentityErrors.AccountNotVerified.Code)
+            return Failure(result.Error, new { needVerify = true });
+        return Respond(result, "LOGGED_IN");
+    }
 
     [AllowAnonymous]
     [HttpPost("refresh")]

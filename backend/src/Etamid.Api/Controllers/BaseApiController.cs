@@ -53,7 +53,11 @@ public abstract class BaseApiController : ControllerBase
     /// Exception: token errors (REFRESH_REUSED / ADMIN_REFRESH_REUSED,
     /// TOKEN_INVALID / ADMIN_TOKEN_INVALID) return HTTP 401.
     /// </summary>
-    private IActionResult Failure(Error error)
+    /// <summary>
+    /// A failure may carry a small data payload for the client (e.g. the
+    /// login-not-verified flag); every other error keeps data null.
+    /// </summary>
+    protected IActionResult Failure(Error error, object? data = null)
     {
         var message = Localizer.Get(error.Code);
 
@@ -74,6 +78,6 @@ public abstract class BaseApiController : ControllerBase
         var status = error.Code is "REFRESH_REUSED" or "ADMIN_REFRESH_REUSED" or "TOKEN_INVALID" or "ADMIN_TOKEN_INVALID"
             ? StatusCodes.Status401Unauthorized
             : StatusCodes.Status200OK;
-        return StatusCode(status, ApiResponse.Fail(message, [apiError]));
+        return StatusCode(status, ApiResponse.Fail(message, [apiError], data));
     }
 }

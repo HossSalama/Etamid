@@ -56,6 +56,7 @@ public class AuthJourneyTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var early = await Post("/api/v1/auth/login", new { phone = "0501110001", password = Password });
         early.StatusCode.Should().Be(HttpStatusCode.OK);
         Code(await Json(early)).Should().Be("ACCOUNT_NOT_VERIFIED");
+        (await Json(early)).GetProperty("data").GetProperty("needVerify").GetBoolean().Should().BeTrue();
 
         var real = factory.Emails.CodeFor("a1@example.com");
         var wrong = await VerifyEmail("0501110001", WrongCode(real));
