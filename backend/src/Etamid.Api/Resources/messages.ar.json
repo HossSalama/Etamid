@@ -182,6 +182,7 @@
   "COMPANY_DEAL_INVALID_STATE": "لا يمكن تنفيذ هذا الإجراء في الحالة الحالية لصفقة الشركة.",
   "COMPANY_DEAL_ACTION_NOT_ALLOWED": "لا يسمح لك بتنفيذ هذا الإجراء على صفقة الشركة.",
   "COMPANY_DEAL_CREATOR_MUST_BE_COMPANY": "إنشاء صفقات الشركات متاح لحسابات الشركات فقط.",
+  "COMPANY_DEAL_COUNTERPARTY_MUST_BE_COMPANY": "الطرف الآخر في صفقات الشركات لازم يكون حساب شركة.",
   "COMPANY_ESCROW_NOT_FUNDED": "الدفعة لم تُموَّل في الضمان بعد.",
   "COUNTERPARTY_NOT_FOUND": "الطرف الآخر غير موجود أو غير مسجّل.",
   "COMPANY_DEAL_SAME_PARTIES": "لا يمكن أن تكون طرفي صفقة الشركة.",

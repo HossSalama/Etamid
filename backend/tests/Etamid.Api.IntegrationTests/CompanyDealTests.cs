@@ -157,7 +157,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     public async Task Create_draft_validates_installment_sum()
     {
         var creator = await NewCompany();
-        var counterparty = await NewUser();
+        var counterparty = await NewCompany();
 
         var bad = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
         {
@@ -202,10 +202,30 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
-    public async Task Submit_and_counterparty_accept()
+    public async Task Individual_cannot_be_the_counterparty_of_a_company_deal()
     {
         var creator = await NewCompany();
         var counterparty = await NewUser();
+
+        var create = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
+        {
+            counterpartyPhoneOrCode = counterparty.Phone,
+            title = "Supply agreement",
+            details = "Monthly supply",
+            totalAmount = 1000m,
+            startDate = Due(0),
+            installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(30) } }
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.OK, await create.Content.ReadAsStringAsync());
+        (await Json(create)).GetProperty("errors")[0].GetProperty("code").GetString()
+            .Should().Be("COMPANY_DEAL_COUNTERPARTY_MUST_BE_COMPANY");
+    }
+
+    [Fact]
+    public async Task Submit_and_counterparty_accept()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
         var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
 
         (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -225,7 +245,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     public async Task Counterparty_reject_with_reason()
     {
         var creator = await NewCompany();
-        var counterparty = await NewUser();
+        var counterparty = await NewCompany();
         var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
         (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -244,7 +264,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     public async Task Installment_approve_and_escrow_release()
     {
         var creator = await NewCompany();
-        var counterparty = await NewUser();
+        var counterparty = await NewCompany();
         // The creator's wallet must be active before its balance is visible.
         (await Post(creator.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -283,7 +303,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     public async Task Installment_reject_and_resubmit()
     {
         var creator = await NewCompany();
-        var counterparty = await NewUser();
+        var counterparty = await NewCompany();
         var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
         await SubmitAndAccept(creator, counterparty, id);
         var installment = await InstallmentIdOf(creator, id, 0);
@@ -312,7 +332,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     public async Task Penalty_applied_after_grace()
     {
         var creator = await NewCompany();
-        var counterparty = await NewUser();
+        var counterparty = await NewCompany();
         var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(0)));
         await SubmitAndAccept(creator, counterparty, id);
 
@@ -339,7 +359,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     public async Task Operator_waives_penalty()
     {
         var creator = await NewCompany();
-        var counterparty = await NewUser();
+        var counterparty = await NewCompany();
         var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(0)));
         await SubmitAndAccept(creator, counterparty, id);
 
@@ -375,7 +395,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     public async Task Non_participant_cannot_see_deal()
     {
         var creator = await NewCompany();
-        var counterparty = await NewUser();
+        var counterparty = await NewCompany();
         var stranger = await NewUser();
         var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
 

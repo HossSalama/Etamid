@@ -159,7 +159,7 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
     private async Task<long> AppliedPenalty()
     {
         var creator = await NewCompany();
-        var counterparty = await NewUser();
+        var counterparty = await NewCompany();
 
         var create = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
         {

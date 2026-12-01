@@ -299,7 +299,7 @@ public class AdminUsersTests(EtamidFactory factory) : IClassFixture<EtamidFactor
     {
         var admin = await AdminTestKit.CreateAsync(factory, "admin.users.manage");
         var creator = await NewCompany();
-        var counterparty = await NewIndividual();
+        var counterparty = await NewCompany();
         var dealId = await CreateCompanyDealDraft(creator, counterparty);   // Draft: not finished
 
         // both sides are blocked, creator and counterparty alike
@@ -326,7 +326,7 @@ public class AdminUsersTests(EtamidFactory factory) : IClassFixture<EtamidFactor
     {
         var admin = await AdminTestKit.CreateAsync(factory, "admin.users.manage");
         var creator = await NewCompany();
-        var counterparty = await NewIndividual();
+        var counterparty = await NewCompany();
         var dealId = await CreateCompanyDealDraft(creator, counterparty);
 
         var submit = await creator.Client!.PostAsJsonAsync($"/api/v1/company-deals/{dealId}/submit", new { });

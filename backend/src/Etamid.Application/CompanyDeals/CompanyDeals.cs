@@ -82,6 +82,8 @@ public sealed class CreateCompanyDealHandler(
         var counterparty = await UserLookup.FindByPhoneOrCodeAsync(db, r.CounterpartyPhoneOrCode, ct);
         if (counterparty is null) return CompanyDealErrors.CounterpartyNotFound;
         if (counterparty.Id == creatorId) return CompanyDealErrors.SameParties;
+        // Company deals are between two companies: no individuals on either side.
+        if (counterparty.Type != UserType.Company) return CompanyDealErrors.CounterpartyMustBeCompany;
 
         var contractFileId = await CompanyDealSupport.ResolveContractFileAsync(db, creatorId, r.ContractFilePublicId, ct);
         if (contractFileId.IsFailure) return contractFileId.Error;
