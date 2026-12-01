@@ -27,15 +27,18 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       </app-header>
 
       <main class="app-page-shell">
-        <div class="company-filters">
-          @for (f of filters; track f) {
+        <!-- Design tabs: الجديدة / النشطة / المكتملة (backend tab param). -->
+        <div class="company-tabs" role="tablist">
+          @for (t of tabs; track t) {
             <button
               type="button"
-              class="company-filter-chip"
-              [class.active]="statusFilter() === f"
-              (click)="filter(f)"
+              role="tab"
+              class="company-tab"
+              [class.active]="tabFilter() === t"
+              [attr.aria-selected]="tabFilter() === t"
+              (click)="filterTab(t)"
             >
-              {{ f === '' ? (lang.isAr() ? 'الكل' : 'All') : lang.t('company_status_' + f) }}
+              {{ lang.t('company_tab_' + t) }}
             </button>
           }
         </div>
@@ -56,14 +59,15 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
           <div class="company-grid">
             @for (deal of deals(); track deal.id) {
               <a class="app-card company-card" [routerLink]="['/company-deals', deal.id]">
+                <div class="company-card-date">{{ deal.startDate }}</div>
                 <div class="company-card-header">
-                  <div class="company-icon" aria-hidden="true">🏢</div>
                   <div class="company-card-title-group">
-                    <strong class="company-deal-title">{{ deal.title }}</strong>
-                    <span class="company-counterparty">{{ deal.counterpartyName }}</span>
+                    <strong class="company-deal-title">{{ deal.counterpartyName }}</strong>
+                    <span class="company-counterparty">{{ deal.title }}</span>
                   </div>
-                  <span class="badge" [class]="getStatusBadgeClass(deal.status)">
-                    {{ lang.t('company_status_' + deal.status) }}
+                  <span class="company-code-pill">
+                    <span class="code-number">{{ deal.number }}</span>
+                    <span class="code-icon" aria-hidden="true">📄</span>
                   </span>
                 </div>
 
@@ -72,9 +76,9 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                     <span class="company-total">{{ deal.totalAmount.toLocaleString() }}</span>
                     <span class="company-currency">{{ deal.currency }}</span>
                   </div>
-                  @if (deal.startDate) {
-                    <span class="company-date">📅 {{ deal.startDate }}</span>
-                  }
+                  <span class="badge" [class]="getStatusBadgeClass(deal.status)">
+                    {{ lang.t('company_status_' + deal.status) }}
+                  </span>
                 </div>
               </a>
             }
@@ -110,6 +114,49 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       flex-wrap: wrap;
       gap: 0.5rem;
       margin-bottom: 0.5rem;
+    }
+    .company-tabs {
+      display: flex;
+      gap: 1.5rem;
+      border-bottom: 1px solid #e5e7eb;
+      margin-bottom: 1.25rem;
+    }
+    .company-tab {
+      background: none;
+      border: none;
+      border-bottom: 3px solid transparent;
+      padding: 0.6rem 0.25rem;
+      margin-bottom: -1px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #6b7280;
+      transition: color 0.15s ease, border-color 0.15s ease;
+      &:hover {
+        color: #111827;
+      }
+      &.active {
+        color: #eb5757;
+        border-bottom-color: #eb5757;
+      }
+    }
+    .company-card-date {
+      text-align: end;
+      color: #9ca3af;
+      font-size: 0.8rem;
+    }
+    .company-code-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: #ffe4e6;
+      color: #eb5757;
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 0.85rem;
+      flex-shrink: 0;
     }
     .company-filter-chip {
       border: 1px solid #e5e7eb;
@@ -226,9 +273,9 @@ export class CompanyDealsComponent implements OnInit {
 
   protected readonly deals = signal<CompanyDealSummary[]>([]);
   protected readonly isLoading = signal(true);
-  protected readonly statusFilter = signal('');
+  protected readonly tabFilter = signal<'new' | 'active' | 'completed'>('active');
   protected readonly hasMore = signal(false);
-  protected readonly filters = ['', 'draft', 'pending', 'active', 'completed', 'rejected', 'cancelled'];
+  protected readonly tabs: ('new' | 'active' | 'completed')[] = ['new', 'active', 'completed'];
   private page = 1;
 
   ngOnInit(): void {
@@ -239,8 +286,8 @@ export class CompanyDealsComponent implements OnInit {
     this.load();
   }
 
-  protected filter(status: string): void {
-    this.statusFilter.set(status);
+  protected filterTab(tab: 'new' | 'active' | 'completed'): void {
+    this.tabFilter.set(tab);
     this.page = 1;
     this.load();
   }
@@ -267,8 +314,7 @@ export class CompanyDealsComponent implements OnInit {
 
   private load(append = false): void {
     this.isLoading.set(true);
-    const status = this.statusFilter() || undefined;
-    this.dealsService.getCompanyDeals(status, this.page).subscribe({
+    this.dealsService.getCompanyDeals(undefined, this.page, 20, this.tabFilter()).subscribe({
       next: (res) => {
         const items = res.data ?? [];
         this.deals.set(append ? [...this.deals(), ...items] : items);

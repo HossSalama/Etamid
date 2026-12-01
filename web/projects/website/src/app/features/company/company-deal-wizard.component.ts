@@ -9,7 +9,9 @@ import { AppHeaderComponent } from '../../core/components/app-header/app-header.
 import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
 
 /**
- * Company deal wizard: create a draft or edit one.
+ * Company deal wizard: 5 steps exactly like the design —
+ * 1 details, 2 schedule, 3 approval settings, 4 penalty, 5 review —
+ * then a success screen. Create returns a Draft; the detail page submits it.
  */
 @Component({
   selector: 'app-company-deal-wizard',
@@ -29,67 +31,104 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
           </div>
         }
 
+        <!-- Stepper (design order: 1 details → 2 schedule → 3 approval → 4 penalty → 5 review) -->
+        <ol class="wizard-stepper" dir="rtl">
+          @for (s of steps; track s.n) {
+            <li class="wizard-step" [class.current]="step() === s.n" [class.done]="step() > s.n">
+              <button
+                type="button"
+                class="wizard-step-dot"
+                [disabled]="s.n >= step()"
+                (click)="goToStep(s.n)"
+              >
+                @if (step() > s.n) { ✓ } @else { {{ s.n }} }
+              </button>
+              <span class="wizard-step-label">{{ lang.t(s.key) }}</span>
+            </li>
+          }
+        </ol>
+
         @if (isLoading()) {
           <div class="app-card text-center" style="padding: 2.5rem; text-align: center;">
             <p>{{ lang.t('company_loading') }}</p>
           </div>
         } @else {
           <form class="app-card wizard-card" (submit)="$event.preventDefault()">
-            <!-- Counterparty -->
-            @if (!editId()) {
+            <!-- ============ STEP 1: details ============ -->
+            @if (step() === 1) {
               <div class="wizard-field">
-                <label class="wizard-label">{{ lang.t('company_counterparty') }}</label>
-                <div class="wizard-lookup-row">
-                  <input
-                    type="text"
-                    class="wizard-input"
-                    [placeholder]="lang.t('deal_counterparty_placeholder')"
-                    [value]="counterparty()"
-                    (input)="counterparty.set($any($event.target).value)"
-                  />
-                  <button type="button" class="btn btn-outline-coral" (click)="lookup()">
-                    {{ lang.t('company_lookup') }}
-                  </button>
-                </div>
-                @if (counterpartyPreview(); as preview) {
-                  <div class="badge badge-success" style="margin-top: 0.5rem; width: fit-content; padding: 0.4rem 0.8rem;">
-                    ✓ {{ preview.name }} ({{ preview.code }})
+                <label class="wizard-label">{{ lang.t('company_name_field') }}</label>
+                <input
+                  type="text"
+                  class="wizard-input"
+                  [value]="counterpartyName()"
+                  (input)="counterpartyName.set($any($event.target).value)"
+                  maxlength="200"
+                />
+              </div>
+
+              <div class="wizard-field">
+                <label class="wizard-label">{{ lang.t('company_phone_field') }}</label>
+                @if (editId()) {
+                  <input type="text" class="wizard-input" [value]="counterparty()" readonly />
+                } @else {
+                  <div class="wizard-lookup-row">
+                    <input
+                      type="text"
+                      class="wizard-input"
+                      dir="ltr"
+                      [placeholder]="lang.t('deal_counterparty_placeholder')"
+                      [value]="counterparty()"
+                      (input)="counterparty.set($any($event.target).value)"
+                    />
+                    <button type="button" class="btn btn-outline-coral" (click)="lookup()">
+                      {{ lang.t('company_lookup') }}
+                    </button>
                   </div>
+                  @if (counterpartyPreview(); as preview) {
+                    <div class="badge badge-success" style="margin-top: 0.5rem; width: fit-content; padding: 0.4rem 0.8rem;">
+                      ✓ {{ preview.name }} ({{ preview.code }})
+                    </div>
+                  }
+                  @if (lookupError()) {
+                    <div class="badge badge-danger" style="margin-top: 0.5rem; padding: 0.4rem 0.8rem;">
+                      {{ lang.t('company_lookup_not_found') }}
+                    </div>
+                  }
                 }
               </div>
-            }
 
-            <!-- Deal Title & Details -->
-            <div class="wizard-field">
-              <label class="wizard-label">{{ lang.t('company_title_field') }}</label>
-              <input
-                type="text"
-                class="wizard-input"
-                [value]="title()"
-                (input)="title.set($any($event.target).value)"
-                maxlength="150"
-              />
-            </div>
-
-            <div class="wizard-field">
-              <label class="wizard-label">{{ lang.t('company_details_field') }}</label>
-              <textarea
-                class="wizard-textarea"
-                rows="3"
-                [value]="details()"
-                (input)="details.set($any($event.target).value)"
-                maxlength="200"
-              ></textarea>
-            </div>
-
-            <!-- Amount & Start Date -->
-            <div class="wizard-grid-two">
               <div class="wizard-field">
-                <label class="wizard-label">{{ lang.t('company_total_field') }} ({{ lang.t('home_sar') }})</label>
+                <label class="wizard-label">{{ lang.t('company_title_field') }}</label>
+                <input
+                  type="text"
+                  class="wizard-input"
+                  [value]="title()"
+                  (input)="title.set($any($event.target).value)"
+                  maxlength="150"
+                />
+              </div>
+
+              <div class="wizard-field">
+                <label class="wizard-label">{{ lang.t('company_details_field') }}</label>
+                <textarea
+                  class="wizard-textarea"
+                  rows="3"
+                  [value]="details()"
+                  (input)="details.set($any($event.target).value)"
+                  maxlength="200"
+                ></textarea>
+                <span class="wizard-counter">({{ details().length }}/200)</span>
+              </div>
+
+              <div class="wizard-field">
+                <label class="wizard-label">{{ lang.t('company_total_field') }}</label>
                 <input
                   type="number"
                   class="wizard-input"
                   dir="ltr"
+                  min="0"
+                  step="0.01"
                   [value]="total()"
                   (input)="total.set(+$any($event.target).value)"
                 />
@@ -104,156 +143,266 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                   (input)="startDate.set($any($event.target).value)"
                 />
               </div>
-            </div>
 
-            <!-- Contract File -->
-            <div class="wizard-field">
-              <label class="wizard-label">{{ lang.t('company_contract') }}</label>
-              <input
-                type="file"
-                class="wizard-input"
-                accept=".pdf,image/png,image/jpeg"
-                (change)="uploadContract($any($event.target).files?.[0])"
-              />
-              @if (contractFileId()) {
-                <span class="badge badge-success" style="margin-top: 0.35rem; width: fit-content;">✓ {{ lang.t('addresses_saved') }}</span>
-              }
-            </div>
-
-            <!-- Approval Settings -->
-            <h3 class="wizard-subtitle">{{ lang.t('company_approval_notes') }}</h3>
-            <div class="wizard-grid-two">
               <div class="wizard-field">
-                <label class="wizard-label">{{ lang.t('company_approval_send') }}</label>
+                <label class="wizard-label">{{ lang.t('company_contract') }}</label>
+                <input
+                  type="file"
+                  class="wizard-input"
+                  accept=".pdf,image/png,image/jpeg"
+                  (change)="uploadContract($any($event.target).files?.[0])"
+                />
+                @if (contractFileName()) {
+                  <span class="badge badge-success" style="margin-top: 0.35rem; width: fit-content;">✓ {{ contractFileName() }}</span>
+                } @else if (editId() && hasContract()) {
+                  <span class="badge badge-neutral" style="margin-top: 0.35rem; width: fit-content;">{{ lang.t('company_contract_attached') }}</span>
+                }
+              </div>
+            }
+
+            <!-- ============ STEP 2: schedule ============ -->
+            @if (step() === 2) {
+              <h3 class="wizard-section-title">{{ lang.t('company_installments') }}</h3>
+              <p class="wizard-hint">{{ lang.t('company_installments_hint') }}</p>
+
+              <div class="wizard-total-card">
+                <span class="wizard-total-label">{{ lang.t('company_total_field') }}</span>
+                <strong class="wizard-total-value">{{ total().toLocaleString() }}</strong>
+                <span class="wizard-total-currency">{{ lang.t('home_sar') }}</span>
+              </div>
+
+              <div class="wizard-installments-list">
+                <div class="wizard-installments-head">
+                  <span>{{ lang.t('company_installments') }}</span>
+                  <button type="button" class="btn btn-sm btn-outline-coral" (click)="openAddModal()">+ {{ lang.t('company_installments') }}</button>
+                </div>
+                @for (inst of installments(); track $index) {
+                  <div class="wizard-inst-row">
+                    <span class="wizard-inst-name">{{ installmentDisplayLabel(inst, $index) }}</span>
+                    <span class="wizard-inst-amount">{{ inst.amount.toLocaleString() }} {{ lang.t('home_sar') }}</span>
+                    <span class="wizard-inst-date">📅 {{ inst.dueDate }}</span>
+                    <button
+                      type="button"
+                      class="wizard-inst-delete"
+                      (click)="removeInstallment($index)"
+                      [title]="lang.t('company_installment_remove')"
+                    >🗑️</button>
+                  </div>
+                }
+                @if (!installments().length) {
+                  <p class="wizard-hint" style="text-align: center;">{{ lang.t('company_installments_empty') }}</p>
+                }
+              </div>
+
+              <div class="wizard-sum-row">
+                <span>{{ lang.t('company_sum_total') }}: <strong>{{ installmentsSum().toLocaleString() }}</strong></span>
+                <span [class.wizard-sum-bad]="!sumsMatch()">{{ lang.t('company_sum_remaining') }}: <strong>{{ remaining().toLocaleString() }}</strong></span>
+              </div>
+              @if (!sumsMatch()) {
+                <div class="badge badge-danger" style="padding: 0.4rem 0.8rem;">
+                  ⚠️ {{ lang.t('company_sum_error') }}
+                </div>
+              }
+
+              <button type="button" class="btn btn-outline-coral btn-lg wizard-add-btn" (click)="openAddModal()">
+                + {{ lang.t('company_installment_add_new') }}
+              </button>
+            }
+
+            <!-- ============ STEP 3: approval settings ============ -->
+            @if (step() === 3) {
+              <h3 class="wizard-section-title">{{ lang.t('company_approval_settings_title') }}</h3>
+              <p class="wizard-hint">{{ lang.t('company_approval_info') }}</p>
+
+              <div class="wizard-field">
+                <label class="wizard-label">{{ lang.t('company_approval_send_q') }}</label>
                 <input
                   type="number"
                   class="wizard-input"
+                  dir="ltr"
+                  min="0"
+                  max="365"
                   [value]="approvalSend() ?? ''"
                   (input)="approvalSend.set($any($event.target).value === '' ? null : +$any($event.target).value)"
                 />
               </div>
+
               <div class="wizard-field">
                 <label class="wizard-label">{{ lang.t('company_approval_response') }}</label>
                 <input
                   type="number"
                   class="wizard-input"
+                  dir="ltr"
+                  min="0"
+                  max="365"
                   [value]="approvalResponse() ?? ''"
                   (input)="approvalResponse.set($any($event.target).value === '' ? null : +$any($event.target).value)"
                 />
               </div>
-            </div>
 
-            <div class="wizard-field">
-              <label class="wizard-label">{{ lang.t('company_approval_notes') }}</label>
-              <input
-                type="text"
-                class="wizard-input"
-                [value]="approvalNotes()"
-                (input)="approvalNotes.set($any($event.target).value)"
-              />
-            </div>
-
-            <!-- Penalties -->
-            <h3 class="wizard-subtitle">{{ lang.t('company_penalty_clauses') }}</h3>
-            <div class="wizard-grid-two">
               <div class="wizard-field">
-                <label class="wizard-label">{{ lang.t('company_penalty_percent') }} (%)</label>
+                <label class="wizard-label">{{ lang.t('company_approval_notes') }} ({{ lang.t('company_optional') }})</label>
+                <textarea
+                  class="wizard-textarea"
+                  rows="3"
+                  [value]="approvalNotes()"
+                  (input)="approvalNotes.set($any($event.target).value)"
+                  maxlength="200"
+                ></textarea>
+                <span class="wizard-counter">({{ approvalNotes().length }}/200)</span>
+              </div>
+
+              <div class="wizard-info-box">
+                {{ lang.t('company_approval_note_box') }}
+              </div>
+            }
+
+            <!-- ============ STEP 4: penalty ============ -->
+            @if (step() === 4) {
+              <h3 class="wizard-section-title">{{ lang.t('company_penalty_title') }}</h3>
+              <p class="wizard-hint">{{ lang.t('company_penalty_info') }}</p>
+
+              <div class="wizard-field">
+                <label class="wizard-label">{{ lang.t('company_penalty_percent') }}</label>
                 <input
                   type="number"
                   class="wizard-input"
+                  dir="ltr"
+                  min="0"
+                  max="100"
+                  step="0.01"
                   [value]="penaltyPercent() ?? ''"
                   (input)="penaltyPercent.set($any($event.target).value === '' ? null : +$any($event.target).value)"
                 />
               </div>
+
               <div class="wizard-field">
                 <label class="wizard-label">{{ lang.t('company_penalty_grace') }}</label>
                 <input
                   type="number"
                   class="wizard-input"
+                  dir="ltr"
+                  min="0"
+                  max="365"
                   [value]="penaltyGrace() ?? ''"
                   (input)="penaltyGrace.set($any($event.target).value === '' ? null : +$any($event.target).value)"
                 />
               </div>
-            </div>
 
-            <div class="wizard-field">
-              <label class="wizard-label">{{ lang.t('company_penalty_clauses') }}</label>
-              <input
-                type="text"
-                class="wizard-input"
-                [value]="penaltyClauses()"
-                (input)="penaltyClauses.set($any($event.target).value)"
-              />
-            </div>
+              <div class="wizard-field">
+                <label class="wizard-label">{{ lang.t('company_penalty_clauses') }}</label>
+                <textarea
+                  class="wizard-textarea"
+                  rows="3"
+                  [value]="penaltyClauses()"
+                  (input)="penaltyClauses.set($any($event.target).value)"
+                  maxlength="200"
+                ></textarea>
+                <span class="wizard-counter">({{ penaltyClauses().length }}/200)</span>
+              </div>
+            }
 
-            <!-- Installments -->
-            <div class="wizard-installments-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-                <h3 class="wizard-subtitle" style="margin: 0;">{{ lang.t('company_installments') }}</h3>
-                <button type="button" class="btn btn-sm btn-outline-coral" (click)="addInstallment()">
-                  + {{ lang.t('company_installment_add') }}
+            <!-- ============ STEP 5: review ============ -->
+            @if (step() === 5) {
+              <h3 class="wizard-section-title">{{ lang.t('company_review_title') }}</h3>
+              <p class="wizard-hint">{{ lang.t('company_review_subtitle') }}</p>
+
+              <section class="review-card">
+                <h4>{{ lang.t('company_review_details') }}</h4>
+                <div class="review-row"><span>{{ lang.t('company_name_field') }}:</span><strong>{{ counterpartyName() }}</strong></div>
+                <div class="review-row"><span>{{ lang.t('company_phone_field') }}:</span><strong dir="ltr">{{ counterparty() }}</strong></div>
+                <div class="review-row"><span>{{ lang.t('company_title_field') }}:</span><strong>{{ title() }}</strong></div>
+                <div class="review-row"><span>{{ lang.t('company_details_field') }}:</span><strong>{{ details() }}</strong></div>
+                <div class="review-row"><span>{{ lang.t('company_total_field') }}:</span><strong>{{ total().toLocaleString() }} {{ lang.t('home_sar') }}</strong></div>
+                <div class="review-row"><span>{{ lang.t('company_start_field') }}:</span><strong>{{ startDate() }}</strong></div>
+                <div class="review-row"><span>{{ lang.t('company_contract') }}:</span><strong>{{ contractFileName() || (hasContract() ? lang.t('company_contract_attached') : lang.t('company_contract_not_attached')) }}</strong></div>
+              </section>
+
+              <section class="review-card">
+                <h4>{{ lang.t('company_installments') }}</h4>
+                @for (inst of installments(); track $index) {
+                  <div class="review-row"><span>{{ installmentDisplayLabel(inst, $index) }}</span><strong>{{ inst.amount.toLocaleString() }} {{ lang.t('home_sar') }} · {{ inst.dueDate }}</strong></div>
+                }
+              </section>
+
+              <section class="review-card">
+                <h4>{{ lang.t('company_approval_settings_title') }}</h4>
+                <div class="review-row"><span>{{ lang.t('company_approval_send_q') }}:</span><strong>{{ approvalSend() ?? '—' }}</strong></div>
+                <div class="review-row"><span>{{ lang.t('company_approval_response') }}:</span><strong>{{ approvalResponse() ?? '—' }}</strong></div>
+                @if (approvalNotes()) {
+                  <div class="review-row"><span>{{ lang.t('company_approval_notes') }}:</span><strong>{{ approvalNotes() }}</strong></div>
+                }
+              </section>
+
+              <section class="review-card">
+                <h4>{{ lang.t('company_penalty_title') }}</h4>
+                <p class="review-text">{{ penaltyPercent() ?? 0 }}% {{ lang.t('company_penalty_of_total') }}</p>
+                @if (penaltyClauses()) {
+                  <p class="review-text">{{ penaltyClauses() }}</p>
+                }
+              </section>
+
+              <div class="wizard-review-actions">
+                <button type="button" class="btn btn-black btn-lg" style="flex: 1;" [disabled]="isSaving()" (click)="save()">
+                  {{ lang.t('company_create') }}
+                </button>
+                <button type="button" class="btn btn-outline-coral btn-lg" (click)="prev()">
+                  {{ lang.t('company_edit_back') }}
                 </button>
               </div>
+            }
 
-              @for (inst of installments(); track $index) {
-                <div class="installment-row">
-                  <input
-                    type="text"
-                    class="wizard-input"
-                    [placeholder]="lang.t('company_installment_label')"
-                    [value]="inst.label ?? ''"
-                    (input)="updateInstallment($index, 'label', $any($event.target).value)"
-                  />
-                  <input
-                    type="number"
-                    class="wizard-input"
-                    dir="ltr"
-                    [placeholder]="lang.t('company_installment_amount')"
-                    [value]="inst.amount"
-                    (input)="updateInstallment($index, 'amount', +$any($event.target).value)"
-                  />
-                  <input
-                    type="date"
-                    class="wizard-input"
-                    [placeholder]="lang.t('company_installment_due')"
-                    [value]="inst.dueDate"
-                    (input)="updateInstallment($index, 'dueDate', $any($event.target).value)"
-                  />
-                  @if (installments().length > 1) {
-                    <button
-                      type="button"
-                      class="btn btn-sm btn-outline-coral"
-                      style="color: #b91c1c !important; border-color: #fecaca;"
-                      (click)="removeInstallment($index)"
-                      [title]="lang.t('company_installment_remove')"
-                    >
-                      ✕
-                    </button>
-                  }
-                </div>
-              }
-
-              @if (!sumsMatch()) {
-                <div class="badge badge-danger" style="margin-top: 0.5rem; padding: 0.4rem 0.8rem;">
-                  ⚠️ {{ lang.t('company_sum_error') }}
-                </div>
-              }
-            </div>
-
-            <div class="wizard-submit-row">
-              <button
-                type="button"
-                class="btn btn-black btn-lg"
-                style="width: 100%;"
-                [disabled]="!canSave()"
-                (click)="save()"
-              >
-                {{ lang.t('company_save_draft') }}
-              </button>
-            </div>
+            <!-- Steps 1-4 nav -->
+            @if (step() < 5) {
+              <div class="wizard-nav-row">
+                @if (step() > 1) {
+                  <button type="button" class="btn btn-outline-coral btn-lg" (click)="prev()">
+                    {{ lang.t('company_prev') }}
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="btn btn-black btn-lg"
+                  style="flex: 1;"
+                  [disabled]="!canNext()"
+                  (click)="next()"
+                >
+                  {{ lang.t('company_next') }}
+                </button>
+              </div>
+            }
           </form>
         }
       </main>
+
+      <!-- Add-installment modal (design: amount + due date window) -->
+      @if (showAddModal()) {
+        <div class="wizard-modal-overlay" (click)="closeAddModal()">
+          <div class="wizard-modal" (click)="$event.stopPropagation()">
+            <h3>{{ lang.t('company_installment_add_new') }}</h3>
+            <div class="wizard-field">
+              <label class="wizard-label">{{ lang.t('company_installment_label') }} ({{ lang.t('company_optional') }})</label>
+              <input type="text" class="wizard-input" [value]="newLabel()" (input)="newLabel.set($any($event.target).value)" maxlength="50" />
+            </div>
+            <div class="wizard-field">
+              <label class="wizard-label">{{ lang.t('company_installment_amount') }}</label>
+              <input type="number" class="wizard-input" dir="ltr" min="0" step="0.01" [value]="newAmount() ?? ''" (input)="newAmount.set($any($event.target).value === '' ? null : +$any($event.target).value)" />
+            </div>
+            <div class="wizard-field">
+              <label class="wizard-label">{{ lang.t('company_installment_due') }}</label>
+              <input type="date" class="wizard-input" [value]="newDue()" (input)="newDue.set($any($event.target).value)" />
+            </div>
+            <div class="wizard-modal-actions">
+              <button type="button" class="btn btn-black" style="flex: 1;" [disabled]="!(newAmount() && newAmount()! > 0 && newDue())" (click)="confirmAddInstallment()">
+                {{ lang.t('company_installment_add') }}
+              </button>
+              <button type="button" class="btn btn-outline-coral" (click)="closeAddModal()">
+                {{ lang.t('company_installment_cancel') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
 
       <app-bottom-nav activeNav="company" />
     </div>
@@ -267,6 +416,64 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       margin-inline: auto;
       width: 100%;
     }
+    .wizard-stepper {
+      display: flex;
+      justify-content: space-between;
+      list-style: none;
+      margin: 0 0 1.5rem;
+      padding: 0;
+      max-width: 840px;
+      margin-inline: auto;
+    }
+    .wizard-step {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.35rem;
+      flex: 1;
+      position: relative;
+    }
+    .wizard-step:not(:last-child)::after {
+      content: '';
+      position: absolute;
+      top: 20px;
+      inset-inline-start: calc(50% + 24px);
+      width: calc(100% - 48px);
+      height: 2px;
+      background: #e5e7eb;
+    }
+    .wizard-step.done:not(:last-child)::after { background: #22c55e; }
+    .wizard-step-dot {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 2px solid #d1d5db;
+      background: #fff;
+      color: #6b7280;
+      font-size: 1.05rem;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+      position: relative;
+      z-index: 1;
+    }
+    .wizard-step.current .wizard-step-dot {
+      border-color: #eb5757;
+      color: #eb5757;
+      background: #fef2f2;
+    }
+    .wizard-step.done .wizard-step-dot {
+      border-color: #22c55e;
+      background: #22c55e;
+      color: #fff;
+    }
+    .wizard-step-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #6b7280;
+      text-align: center;
+    }
+    .wizard-step.current .wizard-step-label { color: #eb5757; }
     .wizard-field {
       display: flex;
       flex-direction: column;
@@ -297,46 +504,145 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       min-height: 90px;
       resize: vertical;
     }
+    .wizard-counter {
+      font-size: 0.78rem;
+      color: #9ca3af;
+      text-align: end;
+    }
     .wizard-lookup-row {
       display: flex;
       gap: 0.5rem;
     }
-    .wizard-grid-two {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 1rem;
-    }
-    .wizard-subtitle {
-      font-size: 1.1rem;
+    .wizard-section-title {
+      font-size: 1.15rem;
       font-weight: 850;
       color: #111827;
-      margin: 0.75rem 0 0.25rem;
-      padding-bottom: 0.4rem;
-      border-bottom: 1px solid #f1f5f9;
+      margin: 0;
     }
-    .wizard-installments-section {
-      background: #f9fafb;
+    .wizard-hint {
+      font-size: 0.88rem;
+      color: #6b7280;
+      line-height: 1.6;
+      margin: 0;
+    }
+    .wizard-total-card {
+      background: #111827;
+      color: #fff;
+      border-radius: 16px;
+      padding: 1.25rem;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .wizard-total-label { font-size: 0.85rem; color: #d1d5db; }
+    .wizard-total-value { font-size: 1.6rem; font-weight: 850; }
+    .wizard-total-currency { color: #eb5757; font-weight: 800; }
+    .wizard-installments-list {
       border: 1px solid #e5e7eb;
       border-radius: 14px;
-      padding: 1.25rem;
+      padding: 1rem 1.25rem;
+      background: #fff;
     }
-    .installment-row {
-      display: grid;
-      grid-template-columns: minmax(140px, 1.5fr) minmax(100px, 1fr) minmax(140px, 1fr) auto;
-      gap: 0.5rem;
+    .wizard-installments-head {
+      display: flex;
+      justify-content: space-between;
       align-items: center;
-      margin-bottom: 0.65rem;
+      font-weight: 800;
+      color: #111827;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid #f1f5f9;
     }
-    .wizard-submit-row {
-      margin-top: 1rem;
-      padding-top: 1rem;
-      border-top: 1px solid #f1f5f9;
+    .wizard-inst-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.75rem 0;
+      border-bottom: 1px solid #f1f5f9;
     }
-    @media (max-width: 600px) {
-      .installment-row {
-        grid-template-columns: 1fr;
-      }
+    .wizard-inst-row:last-child { border-bottom: none; }
+    .wizard-inst-name { flex: 1; font-weight: 800; color: #111827; }
+    .wizard-inst-amount { font-weight: 800; color: #111827; white-space: nowrap; }
+    .wizard-inst-date { color: #6b7280; font-size: 0.85rem; white-space: nowrap; }
+    .wizard-inst-delete {
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 1rem;
+      padding: 0.25rem;
     }
+    .wizard-sum-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      color: #374151;
+    }
+    .wizard-sum-bad { color: #b91c1c; }
+    .wizard-add-btn { width: 100%; }
+    .wizard-info-box {
+      background: #dbeafe;
+      border: 1px solid #93c5fd;
+      color: #1e40af;
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+      font-size: 0.88rem;
+      line-height: 1.6;
+    }
+    .review-card {
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      padding: 1rem 1.25rem;
+      background: #fff;
+    }
+    .review-card h4 {
+      margin: 0 0 0.75rem;
+      font-size: 1.02rem;
+      font-weight: 850;
+      color: #111827;
+    }
+    .review-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.55rem 0;
+      border-bottom: 1px solid #f8fafc;
+      font-size: 0.9rem;
+    }
+    .review-row:last-child { border-bottom: none; }
+    .review-row span { color: #9ca3af; }
+    .review-row strong { color: #111827; text-align: end; }
+    .review-text {
+      font-size: 0.88rem;
+      color: #4b5563;
+      line-height: 1.6;
+      margin: 0.25rem 0;
+    }
+    .wizard-review-actions, .wizard-nav-row {
+      display: flex;
+      gap: 0.75rem;
+      margin-top: 0.5rem;
+    }
+    .wizard-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 100;
+    }
+    .wizard-modal {
+      background: #fff;
+      border-radius: 18px;
+      padding: 1.5rem;
+      width: min(480px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .wizard-modal h3 { margin: 0; font-size: 1.1rem; font-weight: 850; color: #111827; }
+    .wizard-modal-actions { display: flex; gap: 0.75rem; }
   `],
 })
 export class CompanyDealWizardComponent implements OnInit {
@@ -346,25 +652,41 @@ export class CompanyDealWizardComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   protected readonly lang = inject(LanguageService);
 
+  protected readonly steps = [
+    { n: 1, key: 'company_step_details' },
+    { n: 2, key: 'company_step_schedule' },
+    { n: 3, key: 'company_step_approval' },
+    { n: 4, key: 'company_step_penalty' },
+    { n: 5, key: 'company_step_review' },
+  ];
+
   protected readonly isLoading = signal(false);
+  protected readonly isSaving = signal(false);
   protected readonly error = signal('');
+  protected readonly step = signal(1);
   protected readonly editId = signal<number | null>(null);
+  protected readonly hasContract = signal(false);
+  protected readonly counterpartyName = signal('');
   protected readonly counterparty = signal('');
   protected readonly counterpartyPreview = signal<Counterparty | null>(null);
+  protected readonly lookupError = signal(false);
   protected readonly title = signal('');
   protected readonly details = signal('');
   protected readonly total = signal(0);
   protected readonly startDate = signal('');
   protected readonly contractFileId = signal<string | null>(null);
+  protected readonly contractFileName = signal('');
   protected readonly approvalSend = signal<number | null>(null);
   protected readonly approvalResponse = signal<number | null>(null);
   protected readonly approvalNotes = signal('');
   protected readonly penaltyPercent = signal<number | null>(null);
   protected readonly penaltyGrace = signal<number | null>(null);
   protected readonly penaltyClauses = signal('');
-  protected readonly installments = signal<CompanyInstallmentInput[]>([
-    { label: null, amount: 0, dueDate: '' },
-  ]);
+  protected readonly installments = signal<CompanyInstallmentInput[]>([]);
+  protected readonly showAddModal = signal(false);
+  protected readonly newLabel = signal('');
+  protected readonly newAmount = signal<number | null>(null);
+  protected readonly newDue = signal('');
 
   ngOnInit(): void {
     if (!this.auth.isAuthenticated()) {
@@ -379,6 +701,9 @@ export class CompanyDealWizardComponent implements OnInit {
         next: (res) => {
           const d = res.data;
           if (d) {
+            this.counterpartyName.set(d.counterpartyName);
+            this.counterparty.set(d.counterpartyPhone ?? '');
+            this.hasContract.set(d.hasContract);
             this.title.set(d.title);
             this.details.set(d.details);
             this.total.set(d.totalAmount);
@@ -404,28 +729,78 @@ export class CompanyDealWizardComponent implements OnInit {
         this.title.set(fromProduct.name);
         this.details.set((fromProduct.description ?? '').slice(0, 200));
         this.total.set(fromProduct.price);
-        this.installments.set([{ label: fromProduct.name, amount: fromProduct.price, dueDate: '' }]);
       }
     }
   }
 
-  protected sumsMatch(): boolean {
-    const sum = this.installments().reduce((acc, i) => acc + (i.amount || 0), 0);
-    return this.installments().length > 0 && Math.round(sum * 100) / 100 === this.total();
+  protected installmentsSum(): number {
+    return this.installments().reduce((acc, i) => acc + (i.amount || 0), 0);
   }
 
-  protected canSave(): boolean {
-    return !!this.title().trim() && !!this.details().trim() && this.total() > 0 && !!this.startDate()
-      && this.installments().every((i) => i.amount > 0 && !!i.dueDate) && this.sumsMatch()
-      && (this.editId() !== null || !!this.counterparty().trim());
+  protected remaining(): number {
+    return Math.round((this.total() - this.installmentsSum()) * 100) / 100;
+  }
+
+  protected sumsMatch(): boolean {
+    return this.installments().length > 0 && this.remaining() === 0;
+  }
+
+  protected step1Valid(): boolean {
+    return !!this.counterpartyName().trim() && !!this.counterparty().trim()
+      && !!this.title().trim() && !!this.details().trim()
+      && this.total() > 0 && !!this.startDate();
+  }
+
+  protected step2Valid(): boolean {
+    return this.installments().length > 0
+      && this.installments().every((i) => i.amount > 0 && !!i.dueDate)
+      && this.sumsMatch();
+  }
+
+  protected canNext(): boolean {
+    if (this.step() === 1) return this.step1Valid();
+    if (this.step() === 2) return this.step2Valid();
+    return true;
+  }
+
+  protected next(): void {
+    if (this.step() < 5 && this.canNext()) this.step.set(this.step() + 1);
+  }
+
+  protected prev(): void {
+    if (this.step() > 1) this.step.set(this.step() - 1);
+  }
+
+  protected goToStep(n: number): void {
+    if (n < this.step()) this.step.set(n);
+  }
+
+  protected installmentDisplayLabel(inst: CompanyInstallmentInput, index: number): string {
+    if (inst.label?.trim()) return inst.label;
+    const ordinals = this.lang.isAr()
+      ? ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة']
+      : [];
+    return this.lang.isAr()
+      ? `الدفعة ${ordinals[index] ?? (index + 1)}`
+      : `Installment ${index + 1}`;
   }
 
   protected lookup(): void {
     const q = this.counterparty().trim();
     if (!q) return;
-    this.dealsService.lookupSeller(q).subscribe({
-      next: (res) => this.counterpartyPreview.set(res.data ?? null),
-      error: () => this.counterpartyPreview.set(null),
+    this.lookupError.set(false);
+    this.dealsService.lookupSeller(q, true).subscribe({
+      next: (res) => {
+        const preview = res.data ?? null;
+        this.counterpartyPreview.set(preview);
+        this.lookupError.set(!preview);
+        // Fill the company-name field from the lookup when it is empty.
+        if (preview && !this.counterpartyName().trim()) this.counterpartyName.set(preview.name);
+      },
+      error: () => {
+        this.counterpartyPreview.set(null);
+        this.lookupError.set(true);
+      },
     });
   }
 
@@ -433,33 +808,48 @@ export class CompanyDealWizardComponent implements OnInit {
     if (!file) return;
     this.dealsService.uploadContractFile(file).subscribe({
       next: (res) => {
-        if (res.data?.fileId) this.contractFileId.set(res.data.fileId);
+        if (res.data?.fileId) {
+          this.contractFileId.set(res.data.fileId);
+          this.contractFileName.set(file.name);
+          this.hasContract.set(true);
+        }
       },
       error: () => this.error.set(this.lang.t('company_error')),
     });
   }
 
-  protected addInstallment(): void {
-    this.installments.set([...this.installments(), { label: null, amount: 0, dueDate: '' }]);
+  protected openAddModal(): void {
+    this.newLabel.set('');
+    this.newAmount.set(null);
+    this.newDue.set('');
+    this.showAddModal.set(true);
+  }
+
+  protected closeAddModal(): void {
+    this.showAddModal.set(false);
+  }
+
+  protected confirmAddInstallment(): void {
+    const amount = this.newAmount();
+    const due = this.newDue();
+    if (!amount || amount <= 0 || !due) return;
+    this.installments.set([
+      ...this.installments(),
+      { label: this.newLabel().trim() || null, amount, dueDate: due },
+    ]);
+    this.showAddModal.set(false);
   }
 
   protected removeInstallment(index: number): void {
     this.installments.set(this.installments().filter((_, i) => i !== index));
   }
 
-  protected updateInstallment(index: number, field: 'label' | 'amount' | 'dueDate', value: string | number): void {
-    this.installments.set(this.installments().map((inst, i) => {
-      if (i !== index) return inst;
-      if (field === 'label') return { ...inst, label: value as string };
-      if (field === 'amount') return { ...inst, amount: value as number };
-      return { ...inst, dueDate: value as string };
-    }));
-  }
-
   protected save(): void {
     this.error.set('');
+    this.isSaving.set(true);
     const request: CreateCompanyDealRequest = {
       counterpartyPhoneOrCode: this.counterparty().trim(),
+      counterpartyName: this.counterpartyName().trim() || null,
       title: this.title().trim(),
       details: this.details().trim(),
       totalAmount: this.total(),
@@ -480,10 +870,17 @@ export class CompanyDealWizardComponent implements OnInit {
       : this.dealsService.createCompanyDeal(request);
     call.subscribe({
       next: (res) => {
+        this.isSaving.set(false);
         const id = res.data?.id ?? editId;
-        if (id) void this.router.navigate(['/company-deals', id]);
+        if (!id) return;
+        // Create goes to the success screen (Draft — the detail page submits
+        // it); an edit goes back to the deal detail.
+        void this.router.navigate(editId !== null ? ['/company-deals', id] : ['/company-deals/success', id]);
       },
-      error: () => this.error.set(this.lang.t('company_error')),
+      error: () => {
+        this.isSaving.set(false);
+        this.error.set(this.lang.t('company_error'));
+      },
     });
   }
 }

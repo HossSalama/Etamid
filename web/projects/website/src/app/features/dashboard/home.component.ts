@@ -3,7 +3,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BottomNavComponent, NavTab } from '../../core/components/bottom-nav/bottom-nav.component';
 import { AuthService } from '../../core/services/auth.service';
-import { DealEdit, DealSummary, DealsService, BankAccount, LookupItem, UserAddress, Wallet, WalletTransaction, Withdrawal } from '../../core/services/deals.service';
+import { DealEdit, DealSummary, DealsService, BankAccount, CompanyDealsHome, LookupItem, UserAddress, Wallet, WalletTransaction, Withdrawal } from '../../core/services/deals.service';
 import { LanguageService } from '../../core/services/language.service';
 import { NotificationsService } from '../../core/services/notifications.service';
 import { MyAddressesComponent } from '../profile/my-addresses.component';
@@ -83,12 +83,19 @@ export interface DealItem {
           </div>
         </div>
 
-        <!-- Create Deal Action Button -->
+        <!-- Create Deal Action Button (company users open a company deal) -->
         <div class="header-cta-wrapper">
-          <button (click)="onOpenNewDeal()" class="btn-create-deal">
-            <span class="plus-icon">+</span>
-            <span>{{ lang.t('home_create_deal') }}</span>
-          </button>
+          @if (authService.currentUser()?.type === 'company') {
+            <a routerLink="/company-deals/new" class="btn-create-deal">
+              <span class="plus-icon">+</span>
+              <span>{{ lang.t('home_create_deal') }}</span>
+            </a>
+          } @else {
+            <button (click)="onOpenNewDeal()" class="btn-create-deal">
+              <span class="plus-icon">+</span>
+              <span>{{ lang.t('home_create_deal') }}</span>
+            </button>
+          }
         </div>
       </header>
 
@@ -278,6 +285,45 @@ export interface DealItem {
               <div class="guest-art-card guest-art-card-top"><span>✓</span></div>
               <div class="guest-art-card guest-art-card-bottom"><span>•••</span></div>
             </div>
+          </section>
+        }
+        <!-- COMPANY HOME (home-company.png): company users only -->
+        @if (authService.isAuthenticated() && authService.currentUser()?.type === 'company') {
+          <section class="company-home-section">
+            <div class="company-home-stats">
+              <div class="company-home-stat-card company-home-stat-total">
+                <span class="company-home-stat-label">{{ lang.t('company_home_total') }}</span>
+                <strong class="company-home-stat-value">{{ (companyHome()?.totalEntitlements ?? 0).toLocaleString() }}</strong>
+                <span class="company-home-stat-currency">{{ lang.t('home_sar') }}</span>
+              </div>
+              <div class="company-home-stat-card">
+                <span class="company-home-stat-label">{{ lang.t('company_home_active') }}</span>
+                <strong class="company-home-stat-value">{{ companyHome()?.activeDealsCount ?? 0 }}</strong>
+              </div>
+              <div class="company-home-stat-card">
+                <span class="company-home-stat-label">{{ lang.t('company_home_upcoming') }}</span>
+                <strong class="company-home-stat-value">{{ companyHome()?.upcomingInstallments?.length ?? 0 }}</strong>
+              </div>
+            </div>
+
+            <div class="section-title-row">
+              <h2 class="section-title">{{ lang.t('company_home_upcoming_title') }}</h2>
+              <a routerLink="/company-deals" class="company-home-view-all">{{ lang.t('company_home_view_all') }}</a>
+            </div>
+            @if (companyHome()?.upcomingInstallments?.length) {
+              <div class="company-home-upcoming">
+                @for (u of companyHome()!.upcomingInstallments; track u.installmentId) {
+                  <a class="company-home-upcoming-row" [routerLink]="['/company-deals', u.dealId]">
+                    <div class="company-home-upcoming-info">
+                      <strong>{{ u.counterpartyName }}</strong>
+                      <span>📅 {{ u.dueDate }}</span>
+                    </div>
+                    <strong class="company-home-upcoming-amount">{{ u.amount.toLocaleString() }}</strong>
+                    <span class="status-pill" [class]="companyBucketPill(u.bucket)">{{ companyBucketLabel(u.bucket) }}</span>
+                  </a>
+                }
+              </div>
+            }
           </section>
         }
         <!-- WALLET SECTION -->
@@ -1789,6 +1835,118 @@ export interface DealItem {
       }
     }
 
+    /* Company home (home-company.png) — company accounts only */
+    .company-home-section {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      margin-bottom: 1.5rem;
+    }
+    .company-home-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1rem;
+    }
+    .company-home-stat-card {
+      background: #ffffff;
+      border: 1px solid #f1f5f9;
+      border-radius: 18px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      box-shadow: 0 4px 18px rgba(17, 24, 39, 0.03);
+    }
+    .company-home-stat-label {
+      font-size: 0.9rem;
+      font-weight: 800;
+      color: #111827;
+    }
+    .company-home-stat-value {
+      font-size: 1.6rem;
+      font-weight: 850;
+      color: #111827;
+    }
+    .company-home-stat-total .company-home-stat-label {
+      color: #eb5757;
+    }
+    .company-home-stat-currency {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #eb5757;
+    }
+    .company-home-view-all {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #6b7280;
+      text-decoration: none;
+      &:hover { color: #eb5757; }
+    }
+    .company-home-upcoming {
+      background: #ffffff;
+      border: 1px solid #f1f5f9;
+      border-radius: 18px;
+      padding: 0.5rem 1.25rem;
+      box-shadow: 0 4px 18px rgba(17, 24, 39, 0.03);
+    }
+    .company-home-upcoming-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.9rem 0;
+      text-decoration: none;
+      color: inherit;
+      &:not(:last-child) { border-bottom: 1px solid #f1f5f9; }
+    }
+    .company-home-upcoming-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+    .company-home-upcoming-info strong {
+      font-size: 0.95rem;
+      color: #111827;
+      font-weight: 800;
+    }
+    .company-home-upcoming-info span {
+      font-size: 0.8rem;
+      color: #9ca3af;
+    }
+    .company-home-upcoming-amount {
+      font-size: 0.95rem;
+      font-weight: 850;
+      color: #111827;
+      white-space: nowrap;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 750;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+    .pill-paid {
+      background: #ecfdf5;
+      color: #10b981;
+    }
+    .pill-soon {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+    .pill-upcoming {
+      background: #f3f4f6;
+      color: #9ca3af;
+    }
+    .pill-overdue {
+      background: #fffbeb;
+      color: #b45309;
+    }
+
   `]
 })
 export class HomeComponent {
@@ -1841,6 +1999,7 @@ export class HomeComponent {
   readonly availableBalance = signal<number>(0.0);
   readonly escrowHeldBalance = signal<number>(0);
   readonly wallet = signal<Wallet | null>(null);
+  readonly companyHome = signal<CompanyDealsHome | null>(null);
   readonly walletTransactions = signal<WalletTransaction[]>([]);
   readonly walletTransactionsTotal = signal(0);
   readonly walletWithdrawals = signal<Withdrawal[]>([]);
@@ -1901,6 +2060,7 @@ export class HomeComponent {
       this.loadWallet();
       this.loadBankAccount();
       this.loadUnreadNotifications();
+      this.loadCompanyHome();
     }
   }
 
@@ -1918,6 +2078,46 @@ export class HomeComponent {
       },
       error: () => {},
     });
+  }
+
+  /** Company home aggregates (home-company.png) — company accounts only. */
+  loadCompanyHome(): void {
+    if (!this.authService.isAuthenticated()) return;
+    if (this.authService.currentUser()?.type !== 'company') return;
+    this.dealsApi.getCompanyDealsHome().subscribe({
+      next: (response) => {
+        if (response.success && response.data) this.companyHome.set(response.data);
+      },
+      error: () => {},
+    });
+  }
+
+  protected companyBucketLabel(bucket: string): string {
+    switch (bucket) {
+      case 'on_time':
+        return `• ${this.lang.t('company_bucket_on_time')}`;
+      case 'soon':
+        return `• ${this.lang.t('company_bucket_soon')}`;
+      case 'upcoming':
+        return `• ${this.lang.t('company_bucket_upcoming')}`;
+      case 'overdue':
+        return `• ${this.lang.t('company_bucket_overdue')}`;
+      default:
+        return `• ${this.lang.t('company_bucket_upcoming')}`;
+    }
+  }
+
+  protected companyBucketPill(bucket: string): string {
+    switch (bucket) {
+      case 'on_time':
+        return 'pill-paid';
+      case 'soon':
+        return 'pill-soon';
+      case 'overdue':
+        return 'pill-overdue';
+      default:
+        return 'pill-upcoming';
+    }
   }
 
   loadWallet(): void {

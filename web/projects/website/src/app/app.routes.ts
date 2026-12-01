@@ -210,6 +210,20 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'company-deals/success/:id',
+    loadComponent: () =>
+      import('./features/company/company-deal-success.component').then(
+        (m) => m.CompanyDealSuccessComponent
+      ),
+  },
+  {
+    path: 'company-deals/:id/installments/:installmentId/approve',
+    loadComponent: () =>
+      import('./features/company/company-installment-approval.component').then(
+        (m) => m.CompanyInstallmentApprovalComponent
+      ),
+  },
+  {
     path: 'company-deals/:id',
     loadComponent: () =>
       import('./features/company/company-deal-detail.component').then(

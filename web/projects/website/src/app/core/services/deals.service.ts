@@ -328,6 +328,7 @@ export interface CompanyInstallmentInput {
 
 export interface CreateCompanyDealRequest {
   counterpartyPhoneOrCode: string;
+  counterpartyName: string | null;
   title: string;
   details: string;
   totalAmount: number;
@@ -379,6 +380,7 @@ export interface CompanyDealSummary {
   title: string;
   counterpartyName: string;
   counterpartyCode: string;
+  counterpartyPhone: string | null;
   totalAmount: number;
   currency: string;
   status: string;
@@ -407,6 +409,25 @@ export interface CompanyDealDetail extends CompanyDealSummary {
   completedAt: string | null;
   installments: CompanyInstallment[];
   penalties: CompanyPenalty[];
+}
+
+export interface CompanyUpcomingInstallment {
+  installmentId: number;
+  dealId: number;
+  dealNumber: number;
+  dealTitle: string;
+  counterpartyName: string;
+  label: string | null;
+  amount: number;
+  dealTotal: number;
+  dueDate: string;
+  bucket: string;
+}
+
+export interface CompanyDealsHome {
+  totalEntitlements: number;
+  activeDealsCount: number;
+  upcomingInstallments: CompanyUpcomingInstallment[];
 }
 
 export interface InstallmentFundSession {
@@ -569,14 +590,17 @@ export class DealsService {
     return this.http.get<ApiResponse<DealDetail>>(`${this.baseUrl}/deals/${id}`);
   }
 
-  lookupBuyer(q: string): Observable<ApiResponse<Counterparty>> {
-    return this.http.get<ApiResponse<Counterparty>>(`${this.baseUrl}/users/lookup`, { params: { q } });
+  lookupBuyer(q: string, companyOnly = false): Observable<ApiResponse<Counterparty>> {
+    return this.http.get<ApiResponse<Counterparty>>(`${this.baseUrl}/users/lookup`, {
+      params: { q, ...(companyOnly ? { companyOnly: 'true' } : {}) },
+    });
   }
 
-  // Company deals still look the counterparty up by phone or code — same
-  // endpoint, kept under its old name so the company-deal wizard is untouched.
-  lookupSeller(q: string): Observable<ApiResponse<Counterparty>> {
-    return this.lookupBuyer(q);
+  // Company deals look the counterparty up by phone or code through the same
+  // endpoint — with companyOnly the lookup refuses individuals, so the wizard
+  // fails fast instead of at create.
+  lookupSeller(q: string, companyOnly = false): Observable<ApiResponse<Counterparty>> {
+    return this.lookupBuyer(q, companyOnly);
   }
 
   getLookups(type: string): Observable<ApiResponse<LookupItem[]>> {
@@ -729,10 +753,18 @@ export class DealsService {
   }
 
   // ---------- Company deals ----------
-  getCompanyDeals(status?: string, page = 1, pageSize = 20): Observable<ApiResponse<CompanyDealSummary[]>> {
+  getCompanyDeals(status?: string, page = 1, pageSize = 20, tab?: string): Observable<ApiResponse<CompanyDealSummary[]>> {
     return this.http.get<ApiResponse<CompanyDealSummary[]>>(`${this.baseUrl}/company-deals`, {
-      params: { ...(status ? { status } : {}), page, pageSize },
+      params: { ...(status ? { status } : {}), ...(tab ? { tab } : {}), page, pageSize },
     });
+  }
+
+  getCompanyDealsHome(): Observable<ApiResponse<CompanyDealsHome>> {
+    return this.http.get<ApiResponse<CompanyDealsHome>>(`${this.baseUrl}/company-deals/home`);
+  }
+
+  downloadCompanyEContract(id: number): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/company-deals/${id}/e-contract`, { responseType: 'blob' });
   }
 
   getCompanyDeal(id: number): Observable<ApiResponse<CompanyDealDetail>> {

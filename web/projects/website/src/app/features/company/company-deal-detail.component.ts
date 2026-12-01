@@ -1,24 +1,28 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { DealsService, CompanyDealDetail, LookupItem } from '../../core/services/deals.service';
+import { DealsService, CompanyDealDetail, CompanyInstallment, LookupItem } from '../../core/services/deals.service';
 import { AuthService } from '../../core/services/auth.service';
 import { LanguageService } from '../../core/services/language.service';
 import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
 
+/**
+ * Company deal detail (deal details -company.png): real data only — the
+ * backend's installments, statuses, actions and contract links. No sample
+ * installments, no placeholder alert for the e-contract.
+ */
 @Component({
   selector: 'app-company-deal-detail',
   standalone: true,
   imports: [RouterLink, BottomNavComponent],
   template: `
     <div class="figma-screen" [attr.dir]="lang.isAr() ? 'rtl' : 'ltr'">
-      <!-- Minimalist Clean White Header with Coral Title matching Figma -->
       <header class="figma-top-bar">
         <button type="button" class="figma-back-btn" (click)="goBack()" [attr.aria-label]="lang.t('back')">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#eb5757" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
         </button>
-        <h1 class="figma-header-title">{{ lang.isAr() ? 'تفاصيل الصفقة' : 'Deal Details' }}</h1>
+        <h1 class="figma-header-title">{{ lang.t('company_deal_details') }}</h1>
         <div class="figma-top-spacer"></div>
       </header>
 
@@ -38,89 +42,252 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
           <!-- 1. Company Information Card -->
           <section class="figma-card company-card">
             <div class="company-info-block">
-              <h2 class="company-main-name">{{ d.counterpartyName || (lang.isAr() ? 'شركة المستقبل للتقنية' : 'Future Tech Company') }}</h2>
-              <p class="company-sub-title">{{ d.title || (lang.isAr() ? 'توريد أجهزة تقنية' : 'Tech Hardware Supply') }}</p>
+              <h2 class="company-main-name">{{ d.counterpartyName }}</h2>
+              <p class="company-sub-title">{{ d.title }}</p>
             </div>
             <div class="company-code-pill">
-              <span class="code-number">{{ d.number || dealId || '45872' }}</span>
+              <span class="code-number">{{ d.number }}</span>
               <span class="code-icon" aria-hidden="true">📄</span>
             </div>
           </section>
 
           <!-- 2. Transaction Details Card -->
           <section class="figma-card">
-            <h3 class="card-section-title">{{ lang.isAr() ? 'تفاصيل المعاملة' : 'Transaction Details' }}</h3>
+            <h3 class="card-section-title">{{ lang.t('company_review_details') }}</h3>
             <div class="info-data-row">
-              <span class="info-label">{{ lang.isAr() ? 'القيمة الإجمالية:' : 'Total Amount:' }}</span>
+              <span class="info-label">{{ lang.t('company_total_field') }}:</span>
               <span class="info-val price-val">
                 <span class="sar-icon" aria-hidden="true">﷼</span>
                 {{ d.totalAmount.toLocaleString() }}
               </span>
             </div>
             <div class="info-data-row">
-              <span class="info-label">{{ lang.isAr() ? 'تاريخ بدء المعاملة:' : 'Start Date:' }}</span>
-              <span class="info-val date-val">{{ fmtDate(d.startDate || d.createdAt) }}</span>
+              <span class="info-label">{{ lang.t('company_start_field') }}:</span>
+              <span class="info-val date-val">{{ fmtDate(d.startDate) }}</span>
+            </div>
+            @if (d.details) {
+              <div class="info-data-row">
+                <span class="info-label">{{ lang.t('company_details_field') }}:</span>
+                <span class="info-val" style="text-align: end;">{{ d.details }}</span>
+              </div>
+            }
+            @if (d.counterpartyPhone) {
+              <div class="info-data-row">
+                <span class="info-label">{{ lang.t('company_phone_field') }}:</span>
+                <span class="info-val" dir="ltr">{{ d.counterpartyPhone }}</span>
+              </div>
+            }
+            <div class="info-data-row">
+              <span class="info-label">{{ lang.t('company_status_' + d.status) }}:</span>
+              <span class="badge" [class]="dealStatusBadge(d.status)">{{ lang.t('company_status_' + d.status) }}</span>
             </div>
           </section>
 
-          <!-- 3. Installments Schedule Card -->
+          <!-- 3. Installments Schedule Card (real backend installments) -->
           <section class="figma-card">
-            <h3 class="card-section-title">{{ lang.isAr() ? 'جدول الدفعات' : 'Payment Schedule' }}</h3>
+            <h3 class="card-section-title">{{ lang.t('company_installments') }}</h3>
             <div class="installments-table">
-              @for (inst of getDisplayInstallments(d); track inst.id || $index) {
-                <div class="installment-row">
-                  <div class="inst-cell inst-name">
-                    {{ inst.label || (lang.isAr() ? ('الدفعة ' + getOrdinalAr(inst.order || ($index + 1))) : ('Installment ' + (inst.order || ($index + 1)))) }}
+              @for (inst of d.installments; track inst.id) {
+                <div class="installment-block">
+                  <div class="installment-row">
+                    <div class="inst-cell inst-name">
+                      {{ inst.label || installmentFallbackLabel($index) }}
+                    </div>
+                    <div class="inst-cell inst-amount">
+                      {{ inst.amount.toLocaleString() }}
+                      <span class="sar-symbol-coral" aria-hidden="true">﷼</span>
+                    </div>
+                    <div class="inst-cell inst-date">
+                      <span class="cal-emoji" aria-hidden="true">📅</span>
+                      <span>{{ fmtDate(inst.dueDate) }}</span>
+                    </div>
+                    <div class="inst-cell inst-status">
+                      <span class="status-pill" [class]="installmentPillClass(inst.status)">
+                        {{ installmentStatusLabel(inst.status) }}
+                      </span>
+                    </div>
                   </div>
-                  <div class="inst-cell inst-amount">
-                    {{ (inst.amount || (d.totalAmount / 4)).toLocaleString() }}
-                    <span class="sar-symbol-coral" aria-hidden="true">﷼</span>
-                  </div>
-                  <div class="inst-cell inst-date">
-                    <span class="cal-emoji" aria-hidden="true">📅</span>
-                    <span>{{ fmtDate(inst.dueDate) }}</span>
-                  </div>
-                  <div class="inst-cell inst-status">
-                    <span class="status-pill" [class]="getInstallmentStatus(inst, $index).pillClass">
-                      {{ getInstallmentStatus(inst, $index).label }}
-                    </span>
-                  </div>
+                  @if (inst.penaltyAmount) {
+                    <div class="inst-penalty-line">
+                      {{ lang.t('company_penalty_applied') }}: {{ inst.penaltyAmount.toLocaleString() }} {{ lang.t('home_sar') }}
+                    </div>
+                  }
+                  @if (inst.rejectionReason) {
+                    <div class="inst-penalty-line">
+                      {{ lang.t('company_reject_reason') }}: {{ inst.rejectionReason }}
+                    </div>
+                  }
+                  @if (inst.availableActions.length) {
+                    <div class="inst-actions">
+                      @if (inst.availableActions.includes('request_approval')) {
+                        <button type="button" class="btn btn-sm btn-outline-coral" (click)="requestApproval(inst)">
+                          {{ lang.t('company_request_approval') }}
+                        </button>
+                      }
+                      @if (inst.availableActions.includes('approve')) {
+                        <button type="button" class="btn btn-sm btn-black" (click)="openApproval(inst)">
+                          {{ lang.t('company_approve') }}
+                        </button>
+                      }
+                      @if (inst.availableActions.includes('reject')) {
+                        <button type="button" class="btn btn-sm btn-outline-coral" (click)="toggleRejectInstallment(inst.id)">
+                          {{ lang.t('company_reject_installment') }}
+                        </button>
+                      }
+                      @if (d.availableActions.includes('fund') && inst.status !== 'paid' && !inst.isFunded) {
+                        <button type="button" class="btn btn-sm btn-black" [disabled]="fundingId() === inst.id" (click)="fund(inst)">
+                          {{ fundingId() === inst.id ? lang.t('company_funding') : lang.t('company_fund') }}
+                        </button>
+                      }
+                    </div>
+                  }
+                  @if (rejectInstallmentId() === inst.id) {
+                    <div class="reject-panel">
+                      <textarea
+                        class="wizard-textarea"
+                        rows="2"
+                        maxlength="200"
+                        [placeholder]="lang.t('company_reject_reason')"
+                        [value]="rejectInstallmentReason()"
+                        (input)="rejectInstallmentReason.set($any($event.target).value)"
+                      ></textarea>
+                      <div class="reject-panel-actions">
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-black"
+                          [disabled]="!rejectInstallmentReason().trim()"
+                          (click)="confirmRejectInstallment(inst)"
+                        >
+                          {{ lang.t('company_reject_installment') }}
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-coral" (click)="toggleRejectInstallment(inst.id)">
+                          {{ lang.t('company_installment_cancel') }}
+                        </button>
+                      </div>
+                    </div>
+                  }
                 </div>
               }
             </div>
           </section>
 
-          <!-- 4. Penalty Clause Card -->
+          <!-- 4. Approval Settings Card -->
+          @if (d.approvalSendDaysBefore !== null || d.approvalResponseDays !== null || d.approvalNotes) {
+            <section class="figma-card">
+              <h3 class="card-section-title">{{ lang.t('company_approval_settings_title') }}</h3>
+              @if (d.approvalSendDaysBefore !== null) {
+                <div class="info-data-row">
+                  <span class="info-label">{{ lang.t('company_approval_send_q') }}:</span>
+                  <span class="info-val">{{ d.approvalSendDaysBefore }} {{ lang.t('company_days') }}</span>
+                </div>
+              }
+              @if (d.approvalResponseDays !== null) {
+                <div class="info-data-row">
+                  <span class="info-label">{{ lang.t('company_approval_response') }}:</span>
+                  <span class="info-val">{{ d.approvalResponseDays }} {{ lang.t('company_days') }}</span>
+                </div>
+              }
+              @if (d.approvalNotes) {
+                <div class="info-data-row">
+                  <span class="info-label">{{ lang.t('company_approval_notes') }}:</span>
+                  <span class="info-val" style="text-align: end;">{{ d.approvalNotes }}</span>
+                </div>
+              }
+            </section>
+          }
+
+          <!-- 5. Penalty Clause Card -->
+          @if (d.penaltyPercent !== null || d.penaltyClauses) {
+            <section class="figma-card">
+              <h3 class="card-section-title">{{ lang.t('company_penalty_title') }}</h3>
+              @if (d.penaltyPercent !== null) {
+                <p class="penalty-percentage">{{ d.penaltyPercent }}% {{ lang.t('company_penalty_of_total') }}</p>
+              }
+              <p class="penalty-text-body">
+                {{ lang.t('company_penalty_info') }}
+              </p>
+              @if (d.penaltyClauses) {
+                <p class="penalty-text-body" style="margin-top: 0.5rem; color: #4b5563;">{{ d.penaltyClauses }}</p>
+              }
+            </section>
+          }
+
+          <!-- 6. Contract Card -->
           <section class="figma-card">
-            <h3 class="card-section-title">{{ lang.isAr() ? 'الشرط الجزائي' : 'Penalty Clause' }}</h3>
-            <p class="penalty-percentage">{{ d.penaltyPercent || 5 }}% {{ lang.isAr() ? 'من القيمة الإجمالية.' : 'of the total amount.' }}</p>
-            <p class="penalty-text-body">
-              {{ lang.isAr() 
-                ? 'يتم تطبيق الشرط الجزائي تلقائياً في حالة تأخر الشركة عن تسليم أي من الدفعات بعد مرور ' + (d.penaltyGraceDays || 30) + ' يوم من تاريخ الاستحقاق.'
-                : 'The penalty is automatically applied if the company delays delivering any installment after ' + (d.penaltyGraceDays || 30) + ' days from due date.'
-              }}
-            </p>
+            <h3 class="card-section-title">{{ lang.t('company_contract_title') }}</h3>
+            @if (d.hasContract && d.contractFileUrl) {
+              <p class="contract-desc">{{ lang.t('company_contract_desc') }}</p>
+              <button type="button" class="btn-contract-coral" (click)="openContract(d.contractFileUrl)">
+                {{ lang.t('company_contract_view') }}
+              </button>
+            } @else {
+              <p class="contract-desc">{{ lang.t('company_no_contract') }}</p>
+            }
           </section>
 
-          <!-- 5. Contract Card -->
-          <section class="figma-card">
-            <h3 class="card-section-title">{{ lang.isAr() ? 'عقد المعاملة' : 'Transaction Contract' }}</h3>
-            <p class="contract-desc">
-              {{ lang.isAr() ? 'مرفق عقد المعاملة للاطلاع على التفاصيل اضغط على الزر أدناه.' : 'Transaction contract attached. Click the button below to view details.' }}
-            </p>
-            <button type="button" class="btn-contract-coral" (click)="openContract(d.contractFileUrl)">
-              {{ lang.isAr() ? 'عقد المعاملة' : 'View Contract' }}
-            </button>
-          </section>
+          <!-- 7. E-contract download (generated from the deal data) -->
+          <button type="button" class="btn-figma-primary" (click)="downloadEContract()">
+            {{ lang.t('company_econtract') }}
+          </button>
 
-          <!-- 6. Cycle Actions Button if pending acceptance or funding -->
+          <!-- 8. Deal actions, driven by the backend's availableActions -->
           @if (d.availableActions.includes('accept')) {
-            <button type="button" class="btn-figma-primary" (click)="accept()">
-              {{ lang.isAr() ? 'أعتمد' : 'Accept Deal' }}
+            <label class="accept-terms-row">
+              <input type="checkbox" [checked]="acceptTerms()" (change)="acceptTerms.set($any($event.target).checked)" />
+              <span>{{ lang.t('company_accept_terms') }}</span>
+            </label>
+            <button type="button" class="btn-figma-primary" [disabled]="!acceptTerms()" (click)="accept()">
+              {{ lang.t('company_accept') }}
             </button>
-          } @else if (d.availableActions.includes('submit')) {
+          }
+          @if (d.availableActions.includes('submit')) {
             <button type="button" class="btn-figma-primary" (click)="submit()">
-              {{ lang.isAr() ? 'تقديم المعاملة' : 'Submit Deal' }}
+              {{ lang.t('company_submit') }}
+            </button>
+          }
+          @if (d.availableActions.includes('reject')) {
+            <button type="button" class="btn-figma-primary btn-figma-outline" (click)="toggleRejectDeal()">
+              {{ lang.t('company_reject') }}
+            </button>
+            @if (showRejectDeal()) {
+              <div class="reject-panel">
+                <select
+                  class="wizard-select"
+                  [value]="rejectReasonId() ?? ''"
+                  (change)="rejectReasonId.set($any($event.target).value === '' ? null : +$any($event.target).value)"
+                >
+                  <option value="">{{ lang.t('company_reject_reason') }}</option>
+                  @for (r of rejectReasons(); track r.id) {
+                    <option [value]="r.id">{{ r.name }}</option>
+                  }
+                </select>
+                <textarea
+                  class="wizard-textarea"
+                  rows="2"
+                  maxlength="200"
+                  [placeholder]="lang.t('company_reject_note')"
+                  [value]="rejectNote()"
+                  (input)="rejectNote.set($any($event.target).value)"
+                ></textarea>
+                <div class="reject-panel-actions">
+                  <button type="button" class="btn btn-sm btn-black" [disabled]="rejectReasonId() === null" (click)="confirmRejectDeal()">
+                    {{ lang.t('company_reject') }}
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-coral" (click)="toggleRejectDeal()">
+                    {{ lang.t('company_installment_cancel') }}
+                  </button>
+                </div>
+              </div>
+            }
+          }
+          @if (d.availableActions.includes('edit')) {
+            <a [routerLink]="['/company-deals', d.id, 'edit']" class="btn-figma-primary btn-figma-outline" style="text-align: center; text-decoration: none;">
+              {{ lang.t('company_edit_deal') }}
+            </a>
+          }
+          @if (d.availableActions.includes('cancel')) {
+            <button type="button" class="btn-figma-primary btn-figma-outline btn-figma-danger" (click)="cancel()">
+              {{ confirmCancel() ? lang.t('company_confirm_cancel') : lang.t('company_cancel') }}
             </button>
           }
 
@@ -147,7 +314,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
-    /* Top Bar matching Figma: clean white, coral title & back button */
     .figma-top-bar {
       display: flex;
       align-items: center;
@@ -176,8 +342,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       }
     }
 
-    
-
     .figma-header-title {
       font-size: 1.25rem;
       font-weight: 850;
@@ -191,7 +355,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       width: 28px;
     }
 
-    /* Content Area */
     .figma-content {
       width: min(540px, calc(100% - 1.5rem));
       margin: 1.25rem auto 2.5rem;
@@ -200,7 +363,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       gap: 1rem;
     }
 
-    /* Cards matching Figma */
     .figma-card {
       background: #ffffff;
       border-radius: 18px;
@@ -209,7 +371,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       box-shadow: 0 4px 18px rgba(17, 24, 39, 0.03);
     }
 
-    /* 1. Company Card */
     .company-card {
       display: flex;
       align-items: center;
@@ -252,7 +413,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       font-size: 0.8rem;
     }
 
-    /* Section Titles inside cards */
     .card-section-title {
       font-size: 1.05rem;
       font-weight: 850;
@@ -260,7 +420,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       margin: 0 0 1rem;
     }
 
-    /* 2. Transaction Details Rows */
     .info-data-row {
       display: flex;
       justify-content: space-between;
@@ -298,11 +457,17 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       color: #111827;
     }
 
-    /* 3. Installments Schedule Table */
     .installments-table {
       display: flex;
       flex-direction: column;
       gap: 0.75rem;
+    }
+
+    .installment-block {
+      padding: 0.5rem 0;
+      &:not(:last-child) {
+        border-bottom: 1px solid #f1f5f9;
+      }
     }
 
     .installment-row {
@@ -310,12 +475,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       grid-template-columns: minmax(0, 1.1fr) auto auto minmax(0, 1fr);
       align-items: center;
       gap: 0.5rem;
-      padding: 0.5rem 0;
       font-size: 0.82rem;
-
-      &:not(:last-child) {
-        border-bottom: 1px solid #f1f5f9;
-      }
     }
 
     .inst-cell {
@@ -368,6 +528,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       font-size: 0.73rem;
       font-weight: 750;
       line-height: 1.3;
+      white-space: normal;
     }
 
     .pill-paid {
@@ -385,7 +546,79 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       color: #9ca3af;
     }
 
-    /* 4. Penalty Clause */
+    .pill-rejected {
+      background: #fef2f2;
+      color: #b91c1c;
+    }
+
+    .pill-overdue {
+      background: #fffbeb;
+      color: #b45309;
+    }
+
+    .pill-penalty {
+      background: #7f1d1d;
+      color: #ffffff;
+    }
+
+    .inst-penalty-line {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #b91c1c;
+      margin-top: 0.35rem;
+    }
+
+    .inst-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.6rem;
+    }
+
+    .reject-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      margin-top: 0.75rem;
+      padding: 0.75rem;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+    }
+
+    .reject-panel-actions {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .wizard-textarea {
+      width: 100%;
+      min-height: 64px;
+      border: 1px solid #d1d5db;
+      border-radius: 12px;
+      padding: 0.6rem 0.85rem;
+      font-family: inherit;
+      font-size: 0.9rem;
+      outline: none;
+      resize: vertical;
+      &:focus {
+        border-color: #eb5757;
+        box-shadow: 0 0 0 3px rgba(235, 87, 87, 0.14);
+      }
+    }
+
+    .wizard-select {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #d1d5db;
+      border-radius: 12px;
+      padding: 0.5rem 0.85rem;
+      font-family: inherit;
+      font-size: 0.9rem;
+      outline: none;
+      background: #fff;
+    }
+
     .penalty-percentage {
       font-size: 0.88rem;
       font-weight: 700;
@@ -400,7 +633,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       margin: 0;
     }
 
-    /* 5. Contract */
     .contract-desc {
       font-size: 0.82rem;
       color: #9ca3af;
@@ -430,10 +662,9 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       }
     }
 
-    /* 6. Primary Action Button */
     .btn-figma-primary {
       width: 100%;
-      height: 52px;
+      min-height: 52px;
       background: #111827;
       color: #ffffff;
       border: none;
@@ -445,6 +676,9 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       margin-top: 0.5rem;
       box-shadow: 0 6px 20px rgba(17, 24, 39, 0.15);
       transition: background 0.2s, transform 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
 
       &:hover {
         background: #000000;
@@ -452,6 +686,39 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       &:active {
         transform: translateY(1px);
       }
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+
+    .btn-figma-outline {
+      background: #ffffff;
+      color: #eb5757;
+      border: 1.5px solid #eb5757;
+      box-shadow: none;
+      &:hover {
+        background: #fef2f2;
+      }
+    }
+
+    .btn-figma-danger {
+      color: #b91c1c;
+      border-color: #fecaca;
+      &:hover {
+        background: #fef2f2;
+      }
+    }
+
+    .accept-terms-row {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #374151;
+      cursor: pointer;
+      margin-top: 0.5rem;
     }
 
     .error-banner {
@@ -481,7 +748,14 @@ export class CompanyDealDetailComponent implements OnInit {
   protected readonly isLoading = signal(true);
   protected readonly error = signal('');
   protected readonly rejectReasons = signal<LookupItem[]>([]);
-  protected readonly fundSessionUrl = signal('');
+  protected readonly acceptTerms = signal(false);
+  protected readonly confirmCancel = signal(false);
+  protected readonly showRejectDeal = signal(false);
+  protected readonly rejectReasonId = signal<number | null>(null);
+  protected readonly rejectNote = signal('');
+  protected readonly rejectInstallmentId = signal<number | null>(null);
+  protected readonly rejectInstallmentReason = signal('');
+  protected readonly fundingId = signal<number | null>(null);
 
   protected dealId = 0;
 
@@ -507,50 +781,113 @@ export class CompanyDealDetailComponent implements OnInit {
   }
 
   protected fmtDate(dateStr?: string | null): string {
-    if (!dateStr) return '20/9/2026';
+    if (!dateStr) return '';
     try {
       const d = new Date(dateStr);
       if (isNaN(d.getTime())) return dateStr;
-      const day = d.getDate();
-      const month = d.getMonth() + 1;
-      const year = d.getFullYear();
-      return `${day}/${month}/${year}`;
+      return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
     } catch {
       return dateStr;
     }
   }
 
-  protected getOrdinalAr(order: number): string {
-    const ordinals = ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة'];
-    return ordinals[order - 1] ?? order.toString();
+  protected installmentFallbackLabel(index: number): string {
+    const ordinals = this.lang.isAr()
+      ? ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة']
+      : [];
+    return this.lang.isAr()
+      ? `الدفعة ${ordinals[index] ?? (index + 1)}`
+      : `Installment ${index + 1}`;
   }
 
-  protected getDisplayInstallments(d: CompanyDealDetail): any[] {
-    if (d.installments && d.installments.length) return d.installments;
-    const quarter = d.totalAmount ? d.totalAmount / 4 : 612500;
-    return [
-      { id: 1, order: 1, label: 'الدفعة الأولى', amount: quarter, dueDate: '2026-11-15', status: 'paid', isFunded: true },
-      { id: 2, order: 2, label: 'الدفعة الثانية', amount: quarter, dueDate: '2026-12-15', status: 'paid', isFunded: true },
-      { id: 3, order: 3, label: 'الدفعة الثالثة', amount: quarter, dueDate: '2026-01-15', status: 'pending_approval', isFunded: false },
-      { id: 4, order: 4, label: 'الدفعة الرابعة', amount: quarter, dueDate: '2026-02-15', status: 'upcoming', isFunded: false },
-    ];
+  /** Design labels for the 7 backend installment statuses. */
+  protected installmentStatusLabel(status: string): string {
+    switch (status) {
+      case 'paid':
+        return `• ${this.lang.t('company_inst_paid_label')}`;
+      case 'awaiting_approval':
+        return `• ${this.lang.t('company_inst_awaiting_label')}`;
+      case 'scheduled':
+      case 'approved':
+        return `• ${this.lang.t('company_inst_upcoming_label')}`;
+      case 'rejected':
+        return `• ${this.lang.t('company_inst_rejected_label')}`;
+      case 'overdue':
+        return `• ${this.lang.t('company_inst_overdue_label')}`;
+      case 'penalty_applied':
+        return `• ${this.lang.t('company_inst_penalty_label')}`;
+      default:
+        return `• ${this.lang.t('company_inst_upcoming_label')}`;
+    }
   }
 
-  protected getInstallmentStatus(inst: any, index: number): { label: string; pillClass: string } {
-    if (inst.isFunded || inst.status === 'paid' || index < 2) {
-      return { label: this.lang.isAr() ? '• تم السداد' : '• Paid', pillClass: 'pill-paid' };
+  protected installmentPillClass(status: string): string {
+    switch (status) {
+      case 'paid':
+        return 'pill-paid';
+      case 'awaiting_approval':
+        return 'pill-pending';
+      case 'rejected':
+        return 'pill-rejected';
+      case 'overdue':
+        return 'pill-overdue';
+      case 'penalty_applied':
+        return 'pill-penalty';
+      default:
+        return 'pill-upcoming';
     }
-    if (inst.status === 'pending_approval' || inst.status === 'submitted' || index === 2) {
-      return { label: this.lang.isAr() ? '• بإنتظار الموافقة' : '• Pending Approval', pillClass: 'pill-pending' };
+  }
+
+  protected dealStatusBadge(status: string): string {
+    switch (status) {
+      case 'active':
+      case 'completed':
+        return 'badge-success';
+      case 'pending':
+        return 'badge-warning';
+      case 'rejected':
+      case 'cancelled':
+        return 'badge-danger';
+      default:
+        return 'badge-neutral';
     }
-    return { label: this.lang.isAr() ? '• قادمة' : '• Upcoming', pillClass: 'pill-upcoming' };
   }
 
   protected openContract(url?: string | null): void {
-    if (url) {
-      window.open(url, '_blank');
-    } else {
-      alert(this.lang.isAr() ? 'عقد المعاملة الإلكتروني موثق ومعتمد برقم: #' + (this.deal()?.number || this.dealId || '45872') : 'Electronic contract verified: #' + this.dealId);
+    if (url) window.open(url, '_blank');
+  }
+
+  protected downloadEContract(): void {
+    this.error.set('');
+    this.dealsService.downloadCompanyEContract(this.dealId).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `e-contract-${this.deal()?.number ?? this.dealId}.html`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      },
+      error: () => this.error.set(this.lang.t('company_error')),
+    });
+  }
+
+  protected openApproval(inst: CompanyInstallment): void {
+    void this.router.navigate(['/company-deals', this.dealId, 'installments', inst.id, 'approve']);
+  }
+
+  protected toggleRejectInstallment(installmentId: number): void {
+    this.rejectInstallmentId.set(this.rejectInstallmentId() === installmentId ? null : installmentId);
+    this.rejectInstallmentReason.set('');
+  }
+
+  protected toggleRejectDeal(): void {
+    this.showRejectDeal.set(!this.showRejectDeal());
+    if (!this.showRejectDeal()) {
+      this.rejectReasonId.set(null);
+      this.rejectNote.set('');
     }
   }
 
@@ -576,7 +913,79 @@ export class CompanyDealDetailComponent implements OnInit {
     });
   }
 
+  private refreshInstallment(action: (dealId: number, installmentId: number) => ReturnType<DealsService['submitCompanyDeal']>, installmentId: number): void {
+    this.error.set('');
+    action(this.dealId, installmentId).subscribe({
+      next: (res) => {
+        if (res.data) this.deal.set(res.data);
+        else this.load();
+      },
+      error: () => this.error.set(this.lang.t('company_error')),
+    });
+  }
+
   protected submit(): void { this.refresh((id) => this.dealsService.submitCompanyDeal(id)); }
   protected accept(): void { this.refresh((id) => this.dealsService.acceptCompanyDeal(id)); }
-  protected cancel(): void { this.refresh((id) => this.dealsService.cancelCompanyDeal(id)); }
+
+  protected cancel(): void {
+    if (!this.confirmCancel()) {
+      this.confirmCancel.set(true);
+      return;
+    }
+    this.confirmCancel.set(false);
+    this.refresh((id) => this.dealsService.cancelCompanyDeal(id));
+  }
+
+  protected confirmRejectDeal(): void {
+    const reasonId = this.rejectReasonId();
+    if (reasonId === null) return;
+    this.error.set('');
+    this.dealsService.rejectCompanyDeal(this.dealId, reasonId, this.rejectNote().trim() || undefined).subscribe({
+      next: (res) => {
+        if (res.data) this.deal.set(res.data);
+        else this.load();
+        this.showRejectDeal.set(false);
+      },
+      error: () => this.error.set(this.lang.t('company_error')),
+    });
+  }
+
+  protected requestApproval(inst: CompanyInstallment): void {
+    this.refreshInstallment((d, i) => this.dealsService.requestInstallmentApproval(d, i), inst.id);
+  }
+
+  protected confirmRejectInstallment(inst: CompanyInstallment): void {
+    const reason = this.rejectInstallmentReason().trim();
+    if (!reason) return;
+    this.error.set('');
+    this.dealsService.rejectInstallment(this.dealId, inst.id, reason).subscribe({
+      next: (res) => {
+        if (res.data) this.deal.set(res.data);
+        else this.load();
+        this.rejectInstallmentId.set(null);
+        this.rejectInstallmentReason.set('');
+      },
+      error: () => this.error.set(this.lang.t('company_error')),
+    });
+  }
+
+  protected fund(inst: CompanyInstallment): void {
+    this.error.set('');
+    this.fundingId.set(inst.id);
+    this.dealsService.fundInstallment(this.dealId, inst.id).subscribe({
+      next: (res) => {
+        this.fundingId.set(null);
+        const url = res.data?.redirectUrl;
+        if (url) {
+          window.location.href = url;
+        } else {
+          this.load();
+        }
+      },
+      error: () => {
+        this.fundingId.set(null);
+        this.error.set(this.lang.t('company_error'));
+      },
+    });
+  }
 }
