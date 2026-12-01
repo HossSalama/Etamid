@@ -3,11 +3,13 @@ using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Common.Models;
 using Etamid.Application.Deals.Services;
 using Etamid.Application.Identity.Validation;
+using Etamid.Application.Notifications;
 using Etamid.Domain.CompanyDeals;
 using Etamid.Domain.Deals;
 using Etamid.Domain.Files;
 using Etamid.Domain.Identity;
 using Etamid.Domain.Money;
+using Etamid.Domain.Notifications;
 using Etamid.SharedKernel;
 using FluentValidation;
 using MediatR;
@@ -17,7 +19,7 @@ namespace Etamid.Application.CompanyDeals;
 
 // ======================================================================= Create draft
 public sealed record CreateCompanyDealCommand(
-    string CounterpartyPhoneOrCode, string Title, string Details, decimal TotalAmount,
+    string CounterpartyPhoneOrCode, string? CounterpartyName, string Title, string Details, decimal TotalAmount,
     DateOnly StartDate, string? ContractFilePublicId,
     int? ApprovalSendDaysBefore, int? ApprovalResponseDays, string? ApprovalNotes,
     decimal? PenaltyPercent, int? PenaltyGraceDays, string? PenaltyClauses,
@@ -29,6 +31,9 @@ public sealed class CreateCompanyDealValidator : AbstractValidator<CreateCompany
     public CreateCompanyDealValidator()
     {
         RuleFor(x => x.CounterpartyPhoneOrCode).MustBeRequired(50);
+        // The design's step 1 has a free-text company-name field: the typed
+        // name is the deal's display name, not the registered name.
+        RuleFor(x => x.CounterpartyName!).MaximumLength(200).WithErrorCode("TOO_LONG").When(x => x.CounterpartyName is not null);
         RuleFor(x => x.Title).MustBeRequired(150);
         RuleFor(x => x.Details).MustBeRequired(200);
         RuleFor(x => x.TotalAmount)
@@ -92,7 +97,10 @@ public sealed class CreateCompanyDealHandler(
         {
             CreatorUserId = creatorId,
             CounterpartyUserId = counterparty.Id,
-            CounterpartyName = counterparty.Name,
+            // The typed name wins: the design's step-1 company-name field is
+            // what the deal shows. Empty means "use the registered name".
+            // The identity stays the resolved user either way.
+            CounterpartyName = string.IsNullOrWhiteSpace(r.CounterpartyName) ? counterparty.Name : r.CounterpartyName.Trim(),
             CounterpartyPhone = counterparty.Phone,
             Title = r.Title,
             Details = r.Details,
@@ -137,7 +145,7 @@ public sealed class CreateCompanyDealHandler(
 
 // ======================================================================= Edit draft
 public sealed record EditCompanyDealCommand(
-    long Id, string Title, string Details, decimal TotalAmount,
+    long Id, string? CounterpartyName, string Title, string Details, decimal TotalAmount,
     DateOnly StartDate, string? ContractFilePublicId,
     int? ApprovalSendDaysBefore, int? ApprovalResponseDays, string? ApprovalNotes,
     decimal? PenaltyPercent, int? PenaltyGraceDays, string? PenaltyClauses,
@@ -148,6 +156,7 @@ public sealed class EditCompanyDealValidator : AbstractValidator<EditCompanyDeal
 {
     public EditCompanyDealValidator()
     {
+        RuleFor(x => x.CounterpartyName!).MaximumLength(200).WithErrorCode("TOO_LONG").When(x => x.CounterpartyName is not null);
         RuleFor(x => x.Title).MustBeRequired(150);
         RuleFor(x => x.Details).MustBeRequired(200);
         RuleFor(x => x.TotalAmount)
@@ -209,6 +218,8 @@ public sealed class EditCompanyDealHandler(
         deal.Title = r.Title;
         deal.Details = r.Details;
         deal.TotalAmount = r.TotalAmount;
+        // A typed name replaces the stored display name; null/empty keeps it.
+        if (!string.IsNullOrWhiteSpace(r.CounterpartyName)) deal.CounterpartyName = r.CounterpartyName.Trim();
         deal.StartDate = r.StartDate;
         deal.ApprovalSendDaysBefore = r.ApprovalSendDaysBefore;
         deal.ApprovalResponseDays = r.ApprovalResponseDays;
@@ -245,7 +256,8 @@ public sealed class EditCompanyDealHandler(
 public sealed record SubmitCompanyDealCommand(long Id) : IRequest<Result<CompanyDealDetailDto>>;
 
 public sealed class SubmitCompanyDealHandler(
-    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files)
+    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files,
+    NotificationService notifications)
     : IRequestHandler<SubmitCompanyDealCommand, Result<CompanyDealDetailDto>>
 {
     public async Task<Result<CompanyDealDetailDto>> Handle(SubmitCompanyDealCommand r, CancellationToken ct)
@@ -259,6 +271,12 @@ public sealed class SubmitCompanyDealHandler(
         deal.Status = CompanyDealStatus.Pending;
         deal.SubmittedAt = clock.UtcNow;
         db.CompanyDealStatusHistory.Add(CompanyDealMapper.History(deal, CompanyDealStatus.Draft, CompanyDealStatus.Pending, creatorId, ActorType.Seller, null));
+
+        // The design's success screen promises "the other party will be
+        // notified": the counterparty only learns about the deal here.
+        if (deal.CounterpartyUserId is { } counterpartyId)
+            notifications.Create(counterpartyId, NotificationType.DealRequest,
+                "NOTIF_DEAL_REQUEST_TITLE", "NOTIF_DEAL_REQUEST_BODY", deal.Title, companyDealId: deal.Id);
 
         var saved = await db.SaveGuardedAsync(ct);
         if (saved.IsFailure) return saved.Error;
@@ -274,7 +292,8 @@ public sealed class AcceptCompanyDealValidator : AbstractValidator<AcceptCompany
 }
 
 public sealed class AcceptCompanyDealHandler(
-    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files)
+    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files,
+    NotificationService notifications)
     : IRequestHandler<AcceptCompanyDealCommand, Result<CompanyDealDetailDto>>
 {
     public async Task<Result<CompanyDealDetailDto>> Handle(AcceptCompanyDealCommand r, CancellationToken ct)
@@ -288,6 +307,9 @@ public sealed class AcceptCompanyDealHandler(
         deal.Status = CompanyDealStatus.Active;
         deal.AcceptedAt = clock.UtcNow;
         db.CompanyDealStatusHistory.Add(CompanyDealMapper.History(deal, CompanyDealStatus.Pending, CompanyDealStatus.Active, userId, ActorType.Buyer, null));
+
+        notifications.Create(deal.CreatorUserId, NotificationType.DealAccepted,
+            "NOTIF_DEAL_ACCEPTED_TITLE", "NOTIF_DEAL_ACCEPTED_BODY", deal.Title, companyDealId: deal.Id);
 
         var saved = await db.SaveGuardedAsync(ct);
         if (saved.IsFailure) return saved.Error;
@@ -357,7 +379,9 @@ public sealed class CancelCompanyDealHandler(
 }
 
 // ======================================================================= List / detail
-public sealed record GetCompanyDealsQuery(string? Status, int Page = 1, int PageSize = 20)
+// The design's list has three tabs (new / active / completed). `tab` maps
+// them onto deal statuses; an explicit `status` always wins over `tab`.
+public sealed record GetCompanyDealsQuery(string? Status, int Page = 1, int PageSize = 20, string? Tab = null)
     : IRequest<Result<PagedResult<CompanyDealSummaryDto>>>;
 
 public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUser currentUser)
@@ -375,11 +399,27 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
             status = parsed;
         }
 
+        CompanyDealStatus[]? tabStatuses = null;
+        if (status is null && !string.IsNullOrWhiteSpace(r.Tab))
+        {
+            tabStatuses = r.Tab.Trim().ToLowerInvariant() switch
+            {
+                // New = waiting on someone: still a draft, or sent and
+                // waiting for the counterparty to accept or reject.
+                "new" => [CompanyDealStatus.Draft, CompanyDealStatus.Pending],
+                "active" => [CompanyDealStatus.Active],
+                "completed" => [CompanyDealStatus.Completed],
+                _ => null
+            };
+            if (tabStatuses is null) return Error.Validation("INVALID_VALUE", "tab");
+        }
+
         var page = Math.Max(r.Page, 1);
         var pageSize = Math.Clamp(r.PageSize, 1, 50);
         var query = db.CompanyDeals.AsNoTracking()
             .Where(d => d.CreatorUserId == userId || d.CounterpartyUserId == userId);
         if (status is not null) query = query.Where(d => d.Status == status);
+        else if (tabStatuses is not null) query = query.Where(d => tabStatuses.Contains(d.Status));
         var total = await query.CountAsync(ct);
         var deals = await query
             .OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id)
@@ -404,11 +444,15 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
         {
             var otherId = d.CreatorUserId == userId ? d.CounterpartyUserId!.Value : d.CreatorUserId;
             others.TryGetValue(otherId, out var other);
+            // The deal shows the name the creator typed (or the registered
+            // name copied at create): the stored display name wins over the
+            // account's current name.
+            var displayName = string.IsNullOrWhiteSpace(d.CounterpartyName) ? other?.Name ?? d.CounterpartyName : d.CounterpartyName;
             var mine = installments.Where(i => i.CompanyDealId == d.Id).Select(i => new CompanyInstallmentDto(
                 i.Id, i.Order, i.Label, i.Amount, i.DueDate, ApiNames.Of(i.Status),
                 i.ApprovalRequestedAt, i.ApprovalDeadlineAt, i.ApprovedAt, i.PaidAt,
                 fundedIds.Contains(i.Id), null, null, null, [])).ToList();
-            return CompanyDealMapper.ToSummary(d, other?.Name ?? d.CounterpartyName, other?.Code ?? string.Empty, userId,
+            return CompanyDealMapper.ToSummary(d, displayName, other?.Code ?? string.Empty, userId,
                 CompanyDealMapper.DealActions(d, userId, mine));
         }).ToList();
         return new PagedResult<CompanyDealSummaryDto>(items, page, pageSize, total);

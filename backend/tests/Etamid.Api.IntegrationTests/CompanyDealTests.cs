@@ -6,6 +6,7 @@ using System.Text.Json;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.CompanyDeals;
 using Etamid.Domain.Config;
+using Etamid.Domain.Notifications;
 using Etamid.Infrastructure.Payments;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -141,6 +142,14 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         return await db.Users.AsNoTracking().Where(u => u.Phone == phone).Select(u => u.Id).FirstAsync();
     }
 
+    private async Task<int> NotificationCount(long userId, NotificationType type, long companyDealId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        return await db.Notifications.AsNoTracking()
+            .CountAsync(n => n.UserId == userId && n.Type == type && n.CompanyDealId == companyDealId);
+    }
+
     private async Task<CompanyMaintenanceDto> RunMaintenance()
     {
         using var scope = factory.Services.CreateScope();
@@ -179,6 +188,150 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         data.GetProperty("status").GetString().Should().Be("draft");
         data.GetProperty("totalAmount").GetDecimal().Should().Be(1500m);
         data.GetProperty("installments").GetArrayLength().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Create_stores_typed_counterparty_name_and_phone()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+
+        // The design's step 1 has a free-text company-name field: the typed
+        // name is the deal's display name, not the registered name.
+        var create = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
+        {
+            counterpartyPhoneOrCode = counterparty.Phone,
+            counterpartyName = "شركة المستقبل للتقنية",
+            title = "Supply agreement",
+            details = "Monthly supply",
+            totalAmount = 1000m,
+            startDate = Due(0),
+            installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(30) } }
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var id = (await Data(create)).GetProperty("id").GetInt64();
+        var data = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+        data.GetProperty("counterpartyName").GetString().Should().Be("شركة المستقبل للتقنية");
+        data.GetProperty("counterpartyPhone").GetString().Should().Be(counterparty.Phone);
+
+        // Edit (Draft only) can replace the typed display name.
+        var edit = await creator.Client.PutAsJsonAsync($"/api/v1/company-deals/{id}", new
+        {
+            counterpartyName = "شركة النخبة للتجارة",
+            title = "Supply agreement", details = "Monthly supply", totalAmount = 1000m, startDate = Due(0),
+            installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(30) } }
+        });
+        edit.StatusCode.Should().Be(HttpStatusCode.OK, await edit.Content.ReadAsStringAsync());
+        data = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+        data.GetProperty("counterpartyName").GetString().Should().Be("شركة النخبة للتجارة");
+    }
+
+    [Fact]
+    public async Task Lookup_company_only_rejects_individual()
+    {
+        var company = await NewCompany();
+        var otherCompany = await NewCompany();
+        var individual = await NewUser();
+
+        // With companyOnly, an individual is not a match at all.
+        var rejected = await company.Client.GetAsync(
+            $"/api/v1/users/lookup?q={Uri.EscapeDataString(individual.Phone)}&companyOnly=true");
+        rejected.StatusCode.Should().Be(HttpStatusCode.OK, await rejected.Content.ReadAsStringAsync());
+        (await Json(rejected)).GetProperty("errors")[0].GetProperty("code").GetString()
+            .Should().Be("COUNTERPARTY_NOT_FOUND");
+
+        // ...but the same individual still resolves without the flag, so the
+        // individual-deal seller preview keeps working unchanged.
+        var plain = await company.Client.GetAsync($"/api/v1/users/lookup?q={Uri.EscapeDataString(individual.Phone)}");
+        plain.StatusCode.Should().Be(HttpStatusCode.OK, await plain.Content.ReadAsStringAsync());
+        (await Data(plain)).GetProperty("sellerId").GetInt64().Should().BeGreaterThan(0);
+        var ok = await company.Client.GetAsync(
+               $"/api/v1/users/lookup?q={Uri.EscapeDataString(otherCompany.Phone)}&companyOnly=true");
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        (await Data(ok)).GetProperty("name").GetString().Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Submit_notifies_counterparty_and_accept_notifies_creator()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+
+        (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var counterpartyId = await UserIdOf(counterparty.Phone);
+        (await NotificationCount(counterpartyId, NotificationType.DealRequest, id)).Should().Be(1);
+
+        (await Post(counterparty.Client, $"/api/v1/company-deals/{id}/accept", new { acceptTerms = true }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var creatorId = await UserIdOf(creator.Phone);
+        (await NotificationCount(creatorId, NotificationType.DealAccepted, id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Maintenance_auto_requests_approval_when_send_day_arrives()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        // Due in 5 days, send 7 days before: the send-day (2 days ago)
+        // already passed, so the first maintenance run must send it.
+        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(5)));
+        await SubmitAndAccept(creator, counterparty, id);
+
+        await RunMaintenance();
+        var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+        var row = detail.GetProperty("installments")[0];
+        row.GetProperty("status").GetString().Should().Be("awaiting_approval");
+        row.GetProperty("approvalDeadlineAt").ValueKind.Should().NotBe(JsonValueKind.Null);
+
+        var counterpartyId = await UserIdOf(counterparty.Phone);
+        (await NotificationCount(counterpartyId, NotificationType.PaymentApproval, id)).Should().Be(1);
+
+        // Idempotent: a second run must not re-request.
+        await RunMaintenance();
+        detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+        detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("awaiting_approval");
+        (await NotificationCount(counterpartyId, NotificationType.PaymentApproval, id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Maintenance_deadline_expiry_applies_penalty_and_keeps_request_open()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(30)));
+        await SubmitAndAccept(creator, counterparty, id);
+        var installment = await InstallmentIdOf(creator, id, 0);
+        (await Post(creator.Client, $"/api/v1/company-deals/{id}/installments/{installment}/request-approval"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // The counterparty never answers: past the 3-day response deadline
+        // the penalty applies (10% of the TOTAL 1000 = 100), but the request
+        // stays open so a late approval is still possible.
+        factory.Clock.Advance(TimeSpan.FromDays(4));
+        try
+        {
+            var maintenance = await RunMaintenance();
+            maintenance.PenaltiesAppliedCount.Should().Be(1);
+
+            var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("awaiting_approval");
+            var penalties = detail.GetProperty("penalties");
+            penalties.GetArrayLength().Should().Be(1);
+            penalties[0].GetProperty("baseAmount").GetDecimal().Should().Be(1000m);
+            penalties[0].GetProperty("penaltyAmount").GetDecimal().Should().Be(100m);
+            penalties[0].GetProperty("status").GetString().Should().Be("applied");
+
+            // Idempotent: a second run must not charge twice.
+            maintenance = await RunMaintenance();
+            maintenance.PenaltiesAppliedCount.Should().Be(0);
+            detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            detail.GetProperty("penalties").GetArrayLength().Should().Be(1);
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
     }
 
     [Fact]
@@ -347,6 +500,42 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
             var penalties = detail.GetProperty("penalties");
             penalties.GetArrayLength().Should().Be(1);
             penalties[0].GetProperty("penaltyAmount").GetDecimal().Should().Be(100m);
+            penalties[0].GetProperty("status").GetString().Should().Be("applied");
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task Penalty_uses_total_amount_as_base_not_installment()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        // Design sample: total 2,450,000 in 4 installments of 612,500 at 5%.
+        // The penalty is 5% of the TOTAL = 122,500 — NOT 5% of the late
+        // installment (30,625). A single-installment deal cannot tell the two
+        // apart, so this test needs four installments to prove the base.
+        var id = await CreateDraftWithOptions(creator, counterparty, 2450000m, 5m, 0,
+            ("First", 612500m, Due(0)),
+            ("Second", 612500m, Due(30)),
+            ("Third", 612500m, Due(60)),
+            ("Fourth", 612500m, Due(90)));
+        await SubmitAndAccept(creator, counterparty, id);
+
+        factory.Clock.Advance(TimeSpan.FromDays(2));
+        try
+        {
+            var maintenance = await RunMaintenance();
+            maintenance.PenaltiesAppliedCount.Should().Be(1);
+
+            var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("penalty_applied");
+            var penalties = detail.GetProperty("penalties");
+            penalties.GetArrayLength().Should().Be(1);
+            penalties[0].GetProperty("baseAmount").GetDecimal().Should().Be(2450000m);
+            penalties[0].GetProperty("penaltyAmount").GetDecimal().Should().Be(122500m);
             penalties[0].GetProperty("status").GetString().Should().Be("applied");
         }
         finally

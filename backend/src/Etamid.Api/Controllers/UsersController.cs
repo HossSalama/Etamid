@@ -9,6 +9,6 @@ namespace Etamid.Api.Controllers;
 public sealed class UsersController : BaseApiController
 {
     [HttpGet("lookup")]
-    public async Task<IActionResult> Lookup([FromQuery] string? q, CancellationToken ct)
-        => Respond(await Sender.Send(new LookupSellerQuery(q ?? string.Empty), ct));
+    public async Task<IActionResult> Lookup([FromQuery] string? q, [FromQuery] bool companyOnly = false, CancellationToken ct = default)
+        => Respond(await Sender.Send(new LookupSellerQuery(q ?? string.Empty, companyOnly), ct));
 }

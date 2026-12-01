@@ -1,3 +1,4 @@
+using System.Text;
 using Etamid.Application.CompanyDeals;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,13 +24,28 @@ public sealed class CompanyDealsController : BaseApiController
 
     [HttpGet]
     public async Task<IActionResult> List(
-        [FromQuery] string? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        [FromQuery] string? status, [FromQuery] string? tab, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
-        => RespondPaged(await Sender.Send(new GetCompanyDealsQuery(status, page, pageSize), ct));
+        => RespondPaged(await Sender.Send(new GetCompanyDealsQuery(status, page, pageSize, tab), ct));
+
+    // "home" cannot match {id:long}, so this never collides with Detail.
+    [HttpGet("home")]
+    public async Task<IActionResult> Home(CancellationToken ct)
+        => Respond(await Sender.Send(new GetCompanyDealsHomeQuery(), ct));
 
     [HttpGet("{id:long}")]
     public async Task<IActionResult> Detail(long id, CancellationToken ct)
         => Respond(await Sender.Send(new GetCompanyDealQuery(id), ct));
+
+    // A file download, not a JSON envelope: participants only (the handler
+    // returns NotFound for anyone else, same as Detail).
+    [HttpGet("{id:long}/e-contract")]
+    public async Task<IActionResult> EContract(long id, CancellationToken ct)
+    {
+        var result = await Sender.Send(new GetCompanyDealEContractQuery(id), ct);
+        if (result.IsFailure) return Respond(result);
+        return File(Encoding.UTF8.GetBytes(result.Value.Html), "text/html; charset=utf-8", result.Value.FileName);
+    }
 
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Edit(long id, EditCompanyDealCommand command, CancellationToken ct)

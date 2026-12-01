@@ -14,7 +14,7 @@ public sealed record CompanyInstallmentInput(string? Label, decimal Amount, Date
 // ---------- DTOs ----------
 
 public sealed record CompanyDealSummaryDto(
-    long Id, long Number, string Title, string CounterpartyName, string CounterpartyCode,
+    long Id, long Number, string Title, string CounterpartyName, string CounterpartyCode, string? CounterpartyPhone,
     decimal TotalAmount, string Currency, string Status, string Role,
     DateOnly StartDate, DateTime CreatedAt, IReadOnlyList<string> AvailableActions);
 
@@ -35,7 +35,7 @@ public sealed record CompanyPenaltyAdminDto(
 
 public sealed record CompanyDealDetailDto(
     long Id, long Number, string Title, string Details, decimal TotalAmount, string Currency, string Status,
-    string Role, string CreatorName, string CounterpartyName, string CounterpartyCode,
+    string Role, string CreatorName, string CounterpartyName, string CounterpartyCode, string? CounterpartyPhone,
     DateOnly StartDate, bool HasContract, string? ContractFileUrl,
     int? ApprovalSendDaysBefore, int? ApprovalResponseDays, string? ApprovalNotes,
     decimal? PenaltyPercent, int PenaltyGraceDays, string? PenaltyClauses, byte WizardStep,
@@ -118,8 +118,12 @@ public static class CompanyDealMapper
             deal.Id, deal.Number, deal.Title, deal.Details, deal.TotalAmount, deal.Currency,
             ApiNames.Of(deal.Status), RoleOf(deal, viewerId),
             creator?.Name ?? string.Empty,
-            counterparty?.Name ?? deal.CounterpartyName,
+            // The stored display name wins (the creator may have typed a
+            // name different from the registered one); the live name is only
+            // a fallback for deals created before the typed name existed.
+            string.IsNullOrWhiteSpace(deal.CounterpartyName) ? counterparty?.Name ?? deal.CounterpartyName : deal.CounterpartyName,
             counterparty?.Code ?? string.Empty,
+            deal.CounterpartyPhone,
             deal.StartDate, deal.ContractFileId is not null, contractUrl,
             deal.ApprovalSendDaysBefore, deal.ApprovalResponseDays, deal.ApprovalNotes,
             deal.PenaltyPercent, deal.PenaltyGraceDays, deal.PenaltyClauses, deal.WizardStep,
@@ -135,7 +139,7 @@ public static class CompanyDealMapper
     public static CompanyDealSummaryDto ToSummary(
         CompanyDeal deal, string counterpartyName, string counterpartyCode, long viewerId,
         IReadOnlyList<string> availableActions)
-        => new(deal.Id, deal.Number, deal.Title, counterpartyName, counterpartyCode,
+        => new(deal.Id, deal.Number, deal.Title, counterpartyName, counterpartyCode, deal.CounterpartyPhone,
             deal.TotalAmount, deal.Currency, ApiNames.Of(deal.Status), RoleOf(deal, viewerId),
             deal.StartDate, deal.CreatedAt, availableActions);
 

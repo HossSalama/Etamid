@@ -41,10 +41,20 @@ public sealed class RunCompanyInstallmentMaintenanceHandler(IApplicationDbContex
             .Where(x => x.Installment.DueDate < today)
             .ToListAsync(ct);
 
+        // The deadline pass below needs its own candidates (approval requests
+        // waiting on an answer, whatever their due date): loaded up front so
+        // the three passes share one funded/penalty snapshot.
+        var deadlineCandidates = await db.PaymentInstallments
+            .Where(i => i.Status == InstallmentStatus.AwaitingApproval && i.ApprovalDeadlineAt != null)
+            .Join(db.CompanyDeals.Where(d => d.Status == CompanyDealStatus.Active),
+                i => i.CompanyDealId, d => d.Id, (i, d) => new { Installment = i, Deal = d })
+            .ToListAsync(ct);
+
         // Id lists are materialized first: EF cannot translate a Select over
         // an in-memory list inside a query, but it can translate Contains
         // over a plain list.
-        var candidateIds = candidates.Select(x => x.Installment.Id).ToList();
+        var candidateIds = candidates.Select(x => x.Installment.Id)
+            .Concat(deadlineCandidates.Select(x => x.Installment.Id)).Distinct().ToList();
         var fundedIds = candidateIds.Count == 0 ? new HashSet<long>()
             : (await db.Payments.AsNoTracking()
                 .Where(p => p.InstallmentId != null && candidateIds.Contains(p.InstallmentId.Value)
@@ -58,6 +68,8 @@ public sealed class RunCompanyInstallmentMaintenanceHandler(IApplicationDbContex
 
         var overdue = 0;
         var penalties = 0;
+
+        // ---- Pass 1: overdue + the overdue penalty (existing behaviour) ----
         foreach (var candidate in candidates)
         {
             var installment = candidate.Installment;
@@ -87,7 +99,10 @@ public sealed class RunCompanyInstallmentMaintenanceHandler(IApplicationDbContex
             if (installment.DueDate.AddDays(deal.PenaltyGraceDays) >= today) continue;
 
             var daysLate = today.DayNumber - installment.DueDate.DayNumber;
-            var amount = decimal.Round(installment.Amount * percent.Value / 100m, 2);
+            // The design's penalty clause reads "% of the total value": the
+            // base is the DEAL total, not the late installment. On the
+            // design's sample (total 2,450,000 at 5%) that is 122,500.
+            var amount = decimal.Round(deal.TotalAmount * percent.Value / 100m, 2);
             if (amount <= 0m) continue;
 
             db.PenaltyCharges.Add(new PenaltyCharge
@@ -95,16 +110,93 @@ public sealed class RunCompanyInstallmentMaintenanceHandler(IApplicationDbContex
                 InstallmentId = installment.Id,
                 CompanyDealId = deal.Id,
                 PenaltyPercent = percent.Value,
-                BaseAmount = installment.Amount,
+                BaseAmount = deal.TotalAmount,
                 PenaltyAmount = amount,
                 DaysLate = daysLate,
                 AppliedAt = now,
                 Status = PenaltyStatus.Applied
             });
+            existingPenalties.Add(installment.Id);
             installment.Status = InstallmentStatus.PenaltyApplied;
             penalties++;
 
             // The penalty is owed to the harmed party — the creator (payee) — not the platform.
+            notifications.Create(deal.CreatorUserId, NotificationType.Penalty,
+                "NOTIF_PENALTY_TITLE", "NOTIF_PENALTY_BODY",
+                installment.Label ?? deal.Title, companyDealId: deal.Id, installmentId: installment.Id);
+        }
+
+        // ---- Pass 2: automatic approval request ----
+        // The design's step 3 sends the approval request when the send-day
+        // arrives (due date minus the days the creator set) — it is not a
+        // manual step. Scheduled only, Active deals only, and only when the
+        // creator set a send-day at all (null = manual request only, as
+        // before). The status change itself makes the pass idempotent, and a
+        // deal accepted late is caught up by the next run because its
+        // send-day is already past. Pass 1 already flipped any past-due
+        // Scheduled installment to Overdue, so this pass only ever fires
+        // while the due date is still ahead.
+        var autoCandidates = await db.PaymentInstallments
+            .Where(i => i.Status == InstallmentStatus.Scheduled)
+            .Join(db.CompanyDeals.Where(d => d.Status == CompanyDealStatus.Active && d.ApprovalSendDaysBefore != null),
+                i => i.CompanyDealId, d => d.Id, (i, d) => new { Installment = i, Deal = d })
+            .ToListAsync(ct);
+        foreach (var candidate in autoCandidates)
+        {
+            var installment = candidate.Installment;
+            var deal = candidate.Deal;
+            if (installment.Status != InstallmentStatus.Scheduled) continue;
+            if (installment.DueDate.AddDays(-deal.ApprovalSendDaysBefore!.Value) > today) continue;
+
+            installment.Status = InstallmentStatus.AwaitingApproval;
+            installment.ApprovalRequestedAt = now;
+            installment.ApprovalDeadlineAt = now.AddDays(deal.ApprovalResponseDays ?? 7);
+
+            // Same notification as the manual request-approval.
+            if (deal.CounterpartyUserId is { } counterpartyId)
+                notifications.Create(counterpartyId, NotificationType.PaymentApproval,
+                    "NOTIF_PAYMENT_APPROVAL_TITLE", "NOTIF_PAYMENT_APPROVAL_BODY",
+                    installment.Label ?? deal.Title, companyDealId: deal.Id, installmentId: installment.Id);
+        }
+
+        // ---- Pass 3: response-deadline penalty ----
+        // The response deadline is the enforcement: when it passes with no
+        // answer from the counterparty, the penalty clause applies — same
+        // percent of the same total as the overdue penalty. The installment
+        // STAYS AwaitingApproval so the counterparty can still approve late,
+        // now with the penalty attached. One penalty per installment (the
+        // shared existingPenalties set keeps this pass and the overdue pass
+        // from ever double-charging). A funded installment is never charged:
+        // the payer already paid, and a penalty settles only through funding.
+        foreach (var candidate in deadlineCandidates)
+        {
+            var installment = candidate.Installment;
+            var deal = candidate.Deal;
+            if (installment.Status != InstallmentStatus.AwaitingApproval) continue;
+            if (installment.ApprovalDeadlineAt is not { } deadline || deadline >= now) continue;
+            if (fundedIds.Contains(installment.Id)) continue;
+
+            var percent = deal.PenaltyPercent;
+            if (percent is null or <= 0m) continue;
+            if (existingPenalties.Contains(installment.Id)) continue;
+
+            var amount = decimal.Round(deal.TotalAmount * percent.Value / 100m, 2);
+            if (amount <= 0m) continue;
+
+            db.PenaltyCharges.Add(new PenaltyCharge
+            {
+                InstallmentId = installment.Id,
+                CompanyDealId = deal.Id,
+                PenaltyPercent = percent.Value,
+                BaseAmount = deal.TotalAmount,
+                PenaltyAmount = amount,
+                DaysLate = today.DayNumber - DateOnly.FromDateTime(deadline).DayNumber,
+                AppliedAt = now,
+                Status = PenaltyStatus.Applied
+            });
+            existingPenalties.Add(installment.Id);
+            penalties++;
+
             notifications.Create(deal.CreatorUserId, NotificationType.Penalty,
                 "NOTIF_PENALTY_TITLE", "NOTIF_PENALTY_BODY",
                 installment.Label ?? deal.Title, companyDealId: deal.Id, installmentId: installment.Id);

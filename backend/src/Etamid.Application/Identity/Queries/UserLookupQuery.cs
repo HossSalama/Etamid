@@ -2,7 +2,9 @@ using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Deals;
 using Etamid.Application.Deals.Services;
+using Etamid.Domain.CompanyDeals;
 using Etamid.Domain.Deals;
+using Etamid.Domain.Identity;
 using Etamid.SharedKernel;
 using FluentValidation;
 using MediatR;
@@ -17,8 +19,10 @@ namespace Etamid.Application.Identity.Queries;
 /// The caller is excluded (you cannot deal with yourself), and the response
 /// deliberately contains no phone or email. The seller id is included so the
 /// preview can link to the seller's store.
+/// When CompanyOnly is set (company-deal wizard), an individual is not a
+/// match at all: the wizard fails fast instead of failing later at create.
 /// </summary>
-public sealed record LookupSellerQuery(string Q) : IRequest<Result<CounterpartyDto>>;
+public sealed record LookupSellerQuery(string Q, bool CompanyOnly = false) : IRequest<Result<CounterpartyDto>>;
 
 public sealed class LookupSellerValidator : AbstractValidator<LookupSellerQuery>
 {
@@ -38,6 +42,7 @@ public sealed class LookupSellerHandler(
 
         var seller = await UserLookup.FindByPhoneOrCodeAsync(db, r.Q, ct);
         if (seller is null || seller.Id == userId) return DealErrors.SellerNotFound;
+        if (r.CompanyOnly && seller.Type != UserType.Company) return CompanyDealErrors.CounterpartyNotFound;
 
         var store = await db.StoreProfiles.AsNoTracking()
             .FirstOrDefaultAsync(s => s.UserId == seller.Id, ct);
