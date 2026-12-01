@@ -3,7 +3,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BottomNavComponent, NavTab } from '../../core/components/bottom-nav/bottom-nav.component';
 import { AuthService } from '../../core/services/auth.service';
-import { DealEdit, DealSummary, DealsService, BankAccount, CompanyDealsHome, LookupItem, UserAddress, Wallet, WalletTransaction, Withdrawal } from '../../core/services/deals.service';
+import { DealEdit, DealSummary, DealsService, BankAccount, CompanyDealSummary, CompanyDealsHome, LookupItem, UserAddress, Wallet, WalletTransaction, Withdrawal } from '../../core/services/deals.service';
 import { LanguageService } from '../../core/services/language.service';
 import { NotificationsService } from '../../core/services/notifications.service';
 import { MyAddressesComponent } from '../profile/my-addresses.component';
@@ -329,6 +329,76 @@ export interface DealItem {
                     </div>
                     <strong class="company-home-upcoming-amount">{{ u.amount.toLocaleString() }}</strong>
                     <span class="status-pill" [class]="companyBucketPill(u.bucket)">{{ companyBucketLabel(u.bucket) }}</span>
+                  </a>
+                }
+              </div>
+            }
+          </section>
+        }
+        <!-- COMPANY DEALS ON HOME: a company user sees her company deals
+             right here (same tabs with counts and same cards as
+             /company-deals), instead of going to the companies page to find
+             them. The list page stays the full view; this section is a copy
+             of its tabs + cards, kept in sync manually. -->
+        @if (authService.isAuthenticated() && authService.currentUser()?.type === 'company') {
+          <section class="company-deals-home-section">
+            <div class="section-title-row">
+              <h2 class="section-title">{{ lang.t('company_title') }}</h2>
+              <a routerLink="/company-deals" class="company-home-view-all">{{ lang.t('company_home_view_all') }}</a>
+            </div>
+            <div class="company-tabs" role="tablist">
+              @for (t of companyDealTabs; track t) {
+                <button
+                  type="button"
+                  role="tab"
+                  class="company-tab"
+                  [class.active]="companyDealsTab() === t"
+                  [attr.aria-selected]="companyDealsTab() === t"
+                  (click)="selectCompanyDealsTab(t)"
+                >
+                  {{ lang.t('company_tab_' + t) }}
+                  @if (companyHome()) {
+                    <span class="company-tab-count">{{ companyDealTabCount(t) }}</span>
+                  }
+                </button>
+              }
+            </div>
+            @if (isLoadingCompanyDeals()) {
+              <div class="app-card" style="padding: 2.5rem; text-align: center;">
+                <p>{{ lang.t('company_loading') }}</p>
+              </div>
+            } @else if (!companyDeals().length) {
+              <div class="app-card empty-deals-box" style="padding: 3rem 1.5rem; text-align: center;">
+                <span style="font-size: 2.5rem; display: block; margin-bottom: 0.5rem;" aria-hidden="true">🏢</span>
+                <h4 style="font-size: 1.1rem; color: #111827; margin-bottom: 0.35rem;">{{ lang.t('company_empty') }}</h4>
+                <a routerLink="/company-deals/new" class="btn btn-black" style="margin-top: 1rem;">
+                  + {{ lang.t('company_new') }}
+                </a>
+              </div>
+            } @else {
+              <div class="company-grid">
+                @for (deal of companyDeals(); track deal.id) {
+                  <a class="app-card company-card" [routerLink]="['/company-deals', deal.id]">
+                    <div class="company-card-date">{{ deal.startDate }}</div>
+                    <div class="company-card-header">
+                      <div class="company-card-title-group">
+                        <strong class="company-deal-title">{{ deal.counterpartyName }}</strong>
+                        <span class="company-counterparty">{{ deal.title }}</span>
+                      </div>
+                      <span class="company-code-pill">
+                        <span class="code-number">{{ deal.number }}</span>
+                        <span class="code-icon" aria-hidden="true">📄</span>
+                      </span>
+                    </div>
+                    <div class="company-card-footer">
+                      <div class="company-amount-block">
+                        <span class="company-total">{{ deal.totalAmount.toLocaleString() }}</span>
+                        <span class="company-currency">{{ deal.currency }}</span>
+                      </div>
+                      <span class="badge" [class]="getCompanyStatusBadgeClass(deal.status)">
+                        {{ lang.t('company_status_' + deal.status) }}
+                      </span>
+                    </div>
                   </a>
                 }
               </div>
@@ -1909,6 +1979,135 @@ export interface DealItem {
       font-size: 0.92rem;
       &:hover { background: #fee2e2; }
     }
+    /* Company deals list on home — same tabs + cards as the
+       /company-deals page (copied from company-deals.component.ts). */
+    .company-deals-home-section {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .company-tabs {
+      display: flex;
+      gap: 1.5rem;
+      border-bottom: 1px solid #e5e7eb;
+      margin-bottom: 0.25rem;
+    }
+    .company-tab {
+      background: none;
+      border: none;
+      border-bottom: 3px solid transparent;
+      padding: 0.6rem 0.25rem;
+      margin-bottom: -1px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #6b7280;
+      transition: color 0.15s ease, border-color 0.15s ease;
+      &:hover {
+        color: #111827;
+      }
+      &.active {
+        color: #eb5757;
+        border-bottom-color: #eb5757;
+      }
+    }
+    .company-tab-count {
+      margin-inline-start: 0.35rem;
+      font-size: 0.75rem;
+      font-weight: 800;
+      background: #f1f5f9;
+      color: #6b7280;
+      border-radius: 999px;
+      padding: 0.1rem 0.5rem;
+    }
+    .company-tab.active .company-tab-count {
+      background: #ffe4e6;
+      color: #eb5757;
+    }
+    .company-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 1.25rem;
+    }
+    .company-card {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      text-decoration: none;
+      color: inherit;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      cursor: pointer;
+      &:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 12px 30px rgba(17, 24, 39, 0.08);
+      }
+    }
+    .company-card-date {
+      text-align: end;
+      color: #9ca3af;
+      font-size: 0.8rem;
+    }
+    .company-code-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: #ffe4e6;
+      color: #eb5757;
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 0.85rem;
+      flex-shrink: 0;
+    }
+    .company-card-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+    .company-card-title-group {
+      flex: 1;
+      min-width: 0;
+    }
+    .company-deal-title {
+      display: block;
+      font-size: 1.05rem;
+      color: #111827;
+      font-weight: 800;
+      line-height: 1.35;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .company-counterparty {
+      display: block;
+      color: #6b7280;
+      font-size: 0.82rem;
+      margin-top: 0.15rem;
+    }
+    .company-card-footer {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #f1f5f9;
+    }
+    .company-amount-block {
+      display: flex;
+      align-items: baseline;
+      gap: 0.25rem;
+    }
+    .company-total {
+      font-weight: 850;
+      font-size: 1.25rem;
+      color: #111827;
+    }
+    .company-currency {
+      color: #6b7280;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
     .company-home-upcoming {
       background: #ffffff;
       border: 1px solid #f1f5f9;
@@ -2090,6 +2289,7 @@ export class HomeComponent {
       this.loadBankAccount();
       this.loadUnreadNotifications();
       this.loadCompanyHome();
+      this.loadCompanyDeals();
     }
   }
 
@@ -2119,6 +2319,53 @@ export class HomeComponent {
       },
       error: () => {},
     });
+  }
+
+  // Company deals shown on home (same tabs + cards as /company-deals).
+  // Default tab is 'new': on home the point is the deals waiting for the
+  // user (drafts, pending acceptance), not the active ones.
+  protected readonly companyDealTabs: ('new' | 'active' | 'completed')[] = ['new', 'active', 'completed'];
+  protected readonly companyDealsTab = signal<'new' | 'active' | 'completed'>('new');
+  protected readonly companyDeals = signal<CompanyDealSummary[]>([]);
+  protected readonly isLoadingCompanyDeals = signal(false);
+
+  loadCompanyDeals(): void {
+    if (!this.authService.isAuthenticated()) return;
+    if (this.authService.currentUser()?.type !== 'company') return;
+    this.isLoadingCompanyDeals.set(true);
+    this.dealsApi.getCompanyDeals(undefined, 1, 20, this.companyDealsTab()).subscribe({
+      next: (res) => {
+        this.companyDeals.set(res.data ?? []);
+        this.isLoadingCompanyDeals.set(false);
+      },
+      error: () => this.isLoadingCompanyDeals.set(false),
+    });
+  }
+
+  protected selectCompanyDealsTab(tab: 'new' | 'active' | 'completed'): void {
+    this.companyDealsTab.set(tab);
+    this.loadCompanyDeals();
+  }
+
+  protected companyDealTabCount(t: 'new' | 'active' | 'completed'): number {
+    const home = this.companyHome();
+    if (!home) return 0;
+    return t === 'new' ? home.tabNewCount : t === 'active' ? home.tabActiveCount : home.tabCompletedCount;
+  }
+
+  protected getCompanyStatusBadgeClass(status: string): string {
+    switch (status) {
+      case 'active':
+      case 'completed':
+        return 'badge-success';
+      case 'pending':
+        return 'badge-warning';
+      case 'rejected':
+      case 'cancelled':
+        return 'badge-danger';
+      default:
+        return 'badge-neutral';
+    }
   }
 
   protected companyBucketLabel(bucket: string): string {
