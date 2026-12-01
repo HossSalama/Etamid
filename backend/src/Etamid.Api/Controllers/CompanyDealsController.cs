@@ -1,4 +1,3 @@
-using System.Text;
 using Etamid.Application.CompanyDeals;
 using Microsoft.AspNetCore.Mvc;
 
@@ -44,7 +43,7 @@ public sealed class CompanyDealsController : BaseApiController
     {
         var result = await Sender.Send(new GetCompanyDealEContractQuery(id), ct);
         if (result.IsFailure) return Respond(result);
-        return File(Encoding.UTF8.GetBytes(result.Value.Html), "text/html; charset=utf-8", result.Value.FileName);
+        return File(result.Value.Pdf, "application/pdf", result.Value.FileName);
     }
 
     [HttpPut("{id:long}")]

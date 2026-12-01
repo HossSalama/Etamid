@@ -11,7 +11,10 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 /**
  * Company deal wizard: 5 steps exactly like the design —
  * 1 details, 2 schedule, 3 approval settings, 4 penalty, 5 review —
- * then a success screen. Create returns a Draft; the detail page submits it.
+ * then a success screen. Create auto-submits: the deal is created and
+ * submitted in one save, so it is Pending and the counterparty is notified
+ * at creation (the design success text promises "وسيتم إشعار الطرف الآخر").
+ * There is no submit button on the detail page anymore.
  */
 @Component({
   selector: 'app-company-deal-wizard',
@@ -196,7 +199,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
               <div class="wizard-sum-row">
                 <span>{{ lang.t('company_sum_total') }}: <strong>{{ installmentsSum().toLocaleString() }}</strong></span>
-                <span [class.wizard-sum-bad]="!sumsMatch()">{{ lang.t('company_sum_remaining') }}: <strong>{{ remaining().toLocaleString() }}</strong></span>
+                <span [class.wizard-sum-bad]="!sumsMatch()">{{ lang.t('company_sum_remaining') }}: <strong>{{ remainingDisplay().toLocaleString() }}</strong></span>
               </div>
               @if (!sumsMatch()) {
                 <div class="badge badge-danger" style="padding: 0.4rem 0.8rem;">
@@ -388,12 +391,17 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               <label class="wizard-label">{{ lang.t('company_installment_amount') }}</label>
               <input type="number" class="wizard-input" dir="ltr" min="0" step="0.01" [value]="newAmount() ?? ''" (input)="newAmount.set($any($event.target).value === '' ? null : +$any($event.target).value)" />
             </div>
+            @if (newAmountExceedsRemaining()) {
+              <div class="badge badge-danger" style="padding: 0.4rem 0.8rem;">
+                ⚠️ {{ lang.t('company_installment_over_remaining') }}
+              </div>
+            }
             <div class="wizard-field">
               <label class="wizard-label">{{ lang.t('company_installment_due') }}</label>
               <input type="date" class="wizard-input" [value]="newDue()" (input)="newDue.set($any($event.target).value)" />
             </div>
             <div class="wizard-modal-actions">
-              <button type="button" class="btn btn-black" style="flex: 1;" [disabled]="!(newAmount() && newAmount()! > 0 && newDue())" (click)="confirmAddInstallment()">
+              <button type="button" class="btn btn-black" style="flex: 1;" [disabled]="!(newAmount() && newAmount()! > 0 && !newAmountExceedsRemaining() && newDue())" (click)="confirmAddInstallment()">
                 {{ lang.t('company_installment_add') }}
               </button>
               <button type="button" class="btn btn-outline-coral" (click)="closeAddModal()">
@@ -665,6 +673,9 @@ export class CompanyDealWizardComponent implements OnInit {
   protected readonly error = signal('');
   protected readonly step = signal(1);
   protected readonly editId = signal<number | null>(null);
+  // Id of the deal this wizard created in this session. Set once create
+  // succeeds; a later save retries the SUBMIT only, never a second create.
+  protected readonly createdDealId = signal<number | null>(null);
   protected readonly hasContract = signal(false);
   protected readonly counterpartyName = signal('');
   protected readonly counterparty = signal('');
@@ -739,6 +750,16 @@ export class CompanyDealWizardComponent implements OnInit {
 
   protected remaining(): number {
     return Math.round((this.total() - this.installmentsSum()) * 100) / 100;
+  }
+
+  /**
+   * Remaining shown on screen. Never negative: when the installments
+   * already add up to (or past) the total, the screen shows 0.
+   * sumsMatch() still uses the raw remaining(), so an over-sum stays invalid
+   * and Next stays blocked until the sum equals the total exactly.
+   */
+  protected remainingDisplay(): number {
+    return Math.max(0, this.remaining());
   }
 
   protected sumsMatch(): boolean {
@@ -829,10 +850,16 @@ export class CompanyDealWizardComponent implements OnInit {
     this.showAddModal.set(false);
   }
 
+  /** True when the typed amount is more than what is still left of the total. */
+  protected newAmountExceedsRemaining(): boolean {
+    const amount = this.newAmount();
+    return amount !== null && amount > this.remaining();
+  }
+
   protected confirmAddInstallment(): void {
     const amount = this.newAmount();
     const due = this.newDue();
-    if (!amount || amount <= 0 || !due) return;
+    if (!amount || amount <= 0 || amount > this.remaining() || !due) return;
     this.installments.set([
       ...this.installments(),
       { label: this.newLabel().trim() || null, amount, dueDate: due },
@@ -865,17 +892,61 @@ export class CompanyDealWizardComponent implements OnInit {
       installments: this.installments(),
     };
     const editId = this.editId();
-    const call = editId !== null
-      ? this.dealsService.updateCompanyDeal(editId, request)
-      : this.dealsService.createCompanyDeal(request);
-    call.subscribe({
+    if (editId !== null) {
+      // Edit: update only, then back to the deal detail.
+      this.dealsService.updateCompanyDeal(editId, request).subscribe({
+        next: (res) => {
+          this.isSaving.set(false);
+          const id = res.data?.id ?? editId;
+          if (!id) return;
+          void this.router.navigate(['/company-deals', id]);
+        },
+        error: () => {
+          this.isSaving.set(false);
+          this.error.set(this.lang.t('company_error'));
+        },
+      });
+      return;
+    }
+
+    // Create: if a previous save already created the deal but the submit
+    // failed, retry the SUBMIT only — never create a second deal.
+    const createdId = this.createdDealId();
+    if (createdId !== null) {
+      this.submitCreated(createdId);
+      return;
+    }
+
+    this.dealsService.createCompanyDeal(request).subscribe({
       next: (res) => {
+        const id = res.data?.id;
+        if (!id) {
+          this.isSaving.set(false);
+          this.error.set(this.lang.t('company_error'));
+          return;
+        }
+        this.createdDealId.set(id);
+        this.submitCreated(id);
+      },
+      error: () => {
         this.isSaving.set(false);
-        const id = res.data?.id ?? editId;
-        if (!id) return;
-        // Create goes to the success screen (Draft — the detail page submits
-        // it); an edit goes back to the deal detail.
-        void this.router.navigate(editId !== null ? ['/company-deals', id] : ['/company-deals/success', id]);
+        this.error.set(this.lang.t('company_error'));
+      },
+    });
+  }
+
+  /**
+   * Second half of create: submit the just-created deal so it becomes
+   * Pending and the counterparty is notified, then show the success screen.
+   * A submit can only fail on a network/auth error — validation cannot fail
+   * right after a successful create — so on failure we stay on the wizard
+   * with the error shown; saving again retries this submit only.
+   */
+  private submitCreated(id: number): void {
+    this.dealsService.submitCompanyDeal(id).subscribe({
+      next: () => {
+        this.isSaving.set(false);
+        void this.router.navigate(['/company-deals/success', id]);
       },
       error: () => {
         this.isSaving.set(false);

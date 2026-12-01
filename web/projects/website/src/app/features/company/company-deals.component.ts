@@ -1,5 +1,5 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DealsService, CompanyDealSummary } from '../../core/services/deals.service';
 import { AuthService } from '../../core/services/auth.service';
 import { LanguageService } from '../../core/services/language.service';
@@ -39,6 +39,9 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               (click)="filterTab(t)"
             >
               {{ lang.t('company_tab_' + t) }}
+              @if (tabCounts()) {
+                <span class="company-tab-count">{{ tabCount(t) }}</span>
+              }
             </button>
           }
         </div>
@@ -140,6 +143,19 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
         color: #eb5757;
         border-bottom-color: #eb5757;
       }
+    }
+    .company-tab-count {
+      margin-inline-start: 0.35rem;
+      font-size: 0.75rem;
+      font-weight: 800;
+      background: #f1f5f9;
+      color: #6b7280;
+      border-radius: 999px;
+      padding: 0.1rem 0.5rem;
+    }
+    .company-tab.active .company-tab-count {
+      background: #ffe4e6;
+      color: #eb5757;
     }
     .company-card-date {
       text-align: end;
@@ -269,11 +285,16 @@ export class CompanyDealsComponent implements OnInit {
   private readonly dealsService = inject(DealsService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected readonly lang = inject(LanguageService);
 
   protected readonly deals = signal<CompanyDealSummary[]>([]);
   protected readonly isLoading = signal(true);
   protected readonly tabFilter = signal<'new' | 'active' | 'completed'>('active');
+  // Per-tab deal counts, from the company home aggregates (a counterparty
+  // never sees drafts, so her "new" count is Pending deals only). Null
+  // until loaded, so no count renders before the real numbers arrive.
+  protected readonly tabCounts = signal<{ new: number; active: number; completed: number } | null>(null);
   protected readonly hasMore = signal(false);
   protected readonly tabs: ('new' | 'active' | 'completed')[] = ['new', 'active', 'completed'];
   private page = 1;
@@ -283,7 +304,31 @@ export class CompanyDealsComponent implements OnInit {
       void this.router.navigate(['/auth/login']);
       return;
     }
+    // The home "needs attention" banner links here with ?tab=new, so the
+    // deal waiting for the user is the one on screen.
+    const tab = this.route.snapshot.queryParamMap.get('tab');
+    if (tab === 'new' || tab === 'active' || tab === 'completed') this.tabFilter.set(tab);
     this.load();
+    this.loadTabCounts();
+  }
+
+  protected tabCount(t: 'new' | 'active' | 'completed'): number {
+    return this.tabCounts()?.[t] ?? 0;
+  }
+
+  private loadTabCounts(): void {
+    this.dealsService.getCompanyDealsHome().subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.tabCounts.set({
+            new: res.data.tabNewCount,
+            active: res.data.tabActiveCount,
+            completed: res.data.tabCompletedCount,
+          });
+        }
+      },
+      error: () => {},
+    });
   }
 
   protected filterTab(tab: 'new' | 'active' | 'completed'): void {

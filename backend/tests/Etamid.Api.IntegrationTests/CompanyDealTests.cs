@@ -605,4 +605,106 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         });
         counterpartyEdit.StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task List_as_counterparty_excludes_drafts()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        // One draft that stays a draft, one deal submitted to the counterparty.
+        _ = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        var pendingId = await CreateDraft(creator, counterparty, 2000m, ("Only", 2000m, Due(30)));
+        (await Post(creator.Client, $"/api/v1/company-deals/{pendingId}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // The creator sees both under "new" (draft + pending).
+        var creatorList = await creator.Client.GetAsync("/api/v1/company-deals?tab=new");
+        creatorList.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Data(creatorList)).GetArrayLength().Should().Be(2);
+
+        // The counterparty sees only the submitted deal: a draft was never
+        // sent to her, so it must not appear in her list at all.
+        var counterpartyList = await counterparty.Client.GetAsync("/api/v1/company-deals?tab=new");
+        counterpartyList.StatusCode.Should().Be(HttpStatusCode.OK);
+        var items = await Data(counterpartyList);
+        items.GetArrayLength().Should().Be(1);
+        items[0].GetProperty("id").GetInt64().Should().Be(pendingId);
+        items[0].GetProperty("status").GetString().Should().Be("pending");
+    }
+
+    [Fact]
+    public async Task Detail_as_counterparty_on_draft_is_not_found()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+
+        // The creator can open her own draft.
+        (await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}")))
+            .GetProperty("status").GetString().Should().Be("draft");
+
+        // The counterparty gets NOT_FOUND (HTTP 200 envelope, success: false)
+        // until the deal is submitted to her.
+        var response = await counterparty.Client.GetAsync($"/api/v1/company-deals/{id}");
+        var json = await Json(response);
+        json.GetProperty("success").GetBoolean().Should().BeFalse();
+        json.GetProperty("errors")[0].GetProperty("code").GetString().Should().Be("COMPANY_DEAL_NOT_FOUND");
+
+        // After submit, the same counterparty can open it and accept it.
+        (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Data(await counterparty.Client.GetAsync($"/api/v1/company-deals/{id}")))
+            .GetProperty("status").GetString().Should().Be("pending");
+    }
+
+    [Fact]
+    public async Task Home_counts_both_roles_and_needs_attention()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        // A draft that stays a draft, and an Active deal with two installments.
+        _ = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        var activeId = await CreateDraft(creator, counterparty, 2000m,
+            ("First", 1200m, Due(30)), ("Second", 800m, Due(60)));
+        await SubmitAndAccept(creator, counterparty, activeId);
+        var creatorName = (await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{activeId}")))
+            .GetProperty("creatorName").GetString();
+
+        // Creator home: she is owed the two unpaid installments; her draft
+        // counts under "new" and is the one thing needing her action.
+        var creatorHome = await Data(await creator.Client.GetAsync("/api/v1/company-deals/home"));
+        creatorHome.GetProperty("totalEntitlements").GetDecimal().Should().Be(2000m);
+        creatorHome.GetProperty("activeDealsCount").GetInt32().Should().Be(1);
+        creatorHome.GetProperty("upcomingInstallments").GetArrayLength().Should().Be(2);
+        creatorHome.GetProperty("upcomingInstallments")[0].GetProperty("amount").GetDecimal().Should().Be(1200m);
+        creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(1);
+        creatorHome.GetProperty("tabActiveCount").GetInt32().Should().Be(1);
+        creatorHome.GetProperty("tabCompletedCount").GetInt32().Should().Be(0);
+        creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(1);
+
+        // Counterparty home: the same Active deal counts for her too, her
+        // entitlements are 0 (she owes, she is not owed), the upcoming rows
+        // show the CREATOR's name (the other company), and the creator's
+        // draft is invisible to her — "new" is 0 and nothing needs her action.
+        var counterpartyHome = await Data(await counterparty.Client.GetAsync("/api/v1/company-deals/home"));
+        counterpartyHome.GetProperty("totalEntitlements").GetDecimal().Should().Be(0m);
+        counterpartyHome.GetProperty("activeDealsCount").GetInt32().Should().Be(1);
+        counterpartyHome.GetProperty("upcomingInstallments").GetArrayLength().Should().Be(2);
+        counterpartyHome.GetProperty("upcomingInstallments")[0].GetProperty("counterpartyName").GetString()
+            .Should().Be(creatorName);
+        counterpartyHome.GetProperty("tabNewCount").GetInt32().Should().Be(0);
+        counterpartyHome.GetProperty("tabActiveCount").GetInt32().Should().Be(1);
+        counterpartyHome.GetProperty("tabCompletedCount").GetInt32().Should().Be(0);
+        counterpartyHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(0);
+
+        // One more deal, submitted but not accepted: now the counterparty has
+        // a deal waiting for her answer, while the creator's attention count
+        // is unchanged (the Pending deal waits on the counterparty, not her).
+        var pendingId = await CreateDraft(creator, counterparty, 3000m, ("Only", 3000m, Due(30)));
+        (await Post(creator.Client, $"/api/v1/company-deals/{pendingId}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
+        counterpartyHome = await Data(await counterparty.Client.GetAsync("/api/v1/company-deals/home"));
+        counterpartyHome.GetProperty("tabNewCount").GetInt32().Should().Be(1);
+        counterpartyHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(1);
+        creatorHome = await Data(await creator.Client.GetAsync("/api/v1/company-deals/home"));
+        creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(2);
+        creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(1);
+    }
 }

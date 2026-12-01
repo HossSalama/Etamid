@@ -290,6 +290,15 @@ export interface DealItem {
         <!-- COMPANY HOME (home-company.png): company users only -->
         @if (authService.isAuthenticated() && authService.currentUser()?.type === 'company') {
           <section class="company-home-section">
+            <!-- Deals that need MY action (my unsent drafts, deals waiting
+                 for my accept, installments waiting for my approval). The
+                 link opens the list on the "new" tab, where they sit. -->
+            @if ((companyHome()?.needsAttentionCount ?? 0) > 0) {
+              <a routerLink="/company-deals" [queryParams]="{ tab: 'new' }" class="company-attention-banner">
+                <span>⚠️ {{ lang.t('company_home_needs_attention') }} ({{ companyHome()?.needsAttentionCount }})</span>
+                <span class="company-home-view-all">{{ lang.t('company_home_view_all') }}</span>
+              </a>
+            }
             <div class="company-home-stats">
               <div class="company-home-stat-card company-home-stat-total">
                 <span class="company-home-stat-label">{{ lang.t('company_home_total') }}</span>
@@ -547,8 +556,11 @@ export interface DealItem {
           }
         </section>
 
-        <!-- DEALS SECTION -->
-        @if (authService.isAuthenticated()) {
+        <!-- DEALS SECTION: individual deals only. A company user has no
+             individual deals — her deals live in the company section above
+             and on /company-deals — so this section is hidden for companies
+             instead of showing an empty list. -->
+        @if (authService.isAuthenticated() && authService.currentUser()?.type !== 'company') {
           <section class="deals-section" id="deals-section">
             <div class="section-title-row">
               <h2 class="section-title">{{ lang.t('home_deals_title') }}</h2>
@@ -1882,6 +1894,21 @@ export interface DealItem {
       text-decoration: none;
       &:hover { color: #eb5757; }
     }
+    .company-attention-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #b91c1c;
+      border-radius: 14px;
+      padding: 0.85rem 1.1rem;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 0.92rem;
+      &:hover { background: #fee2e2; }
+    }
     .company-home-upcoming {
       background: #ffffff;
       border: 1px solid #f1f5f9;
@@ -2056,7 +2083,9 @@ export class HomeComponent {
 
     if (this.authService.isAuthenticated()) {
       this.authService.refreshProfile().subscribe({ error: () => {} });
-      this.loadDeals();
+      // Companies see company deals on home, not the individual list:
+      // the deals section is hidden for them, so do not load it either.
+      if (this.authService.currentUser()?.type !== 'company') this.loadDeals();
       this.loadWallet();
       this.loadBankAccount();
       this.loadUnreadNotifications();
@@ -2546,6 +2575,8 @@ export class HomeComponent {
   onOpenNewDeal(): void {
     if (!this.authService.isAuthenticated()) {
       this.router.navigate(['/auth/login']);
+    } else if (this.authService.currentUser()?.type === 'company') {
+      this.router.navigate(['/company-deals/new']);
     } else {
       this.router.navigate(['/deals/new']);
     }

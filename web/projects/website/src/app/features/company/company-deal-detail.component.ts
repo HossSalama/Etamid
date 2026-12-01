@@ -230,7 +230,10 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
             {{ lang.t('company_econtract') }}
           </button>
 
-          <!-- 8. Deal actions, driven by the backend's availableActions -->
+          <!-- 8. Deal actions, driven by the backend's availableActions.
+               Design exact: only the counterparty's accept/reject live here.
+               No submit/edit/cancel buttons — create auto-submits (wizard),
+               and the design has no edit or cancel on the detail screen. -->
           @if (d.availableActions.includes('accept')) {
             <label class="accept-terms-row">
               <input type="checkbox" [checked]="acceptTerms()" (change)="acceptTerms.set($any($event.target).checked)" />
@@ -238,11 +241,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
             </label>
             <button type="button" class="btn-figma-primary" [disabled]="!acceptTerms()" (click)="accept()">
               {{ lang.t('company_accept') }}
-            </button>
-          }
-          @if (d.availableActions.includes('submit')) {
-            <button type="button" class="btn-figma-primary" (click)="submit()">
-              {{ lang.t('company_submit') }}
             </button>
           }
           @if (d.availableActions.includes('reject')) {
@@ -280,17 +278,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               </div>
             }
           }
-          @if (d.availableActions.includes('edit')) {
-            <a [routerLink]="['/company-deals', d.id, 'edit']" class="btn-figma-primary btn-figma-outline" style="text-align: center; text-decoration: none;">
-              {{ lang.t('company_edit_deal') }}
-            </a>
-          }
-          @if (d.availableActions.includes('cancel')) {
-            <button type="button" class="btn-figma-primary btn-figma-outline btn-figma-danger" (click)="cancel()">
-              {{ confirmCancel() ? lang.t('company_confirm_cancel') : lang.t('company_cancel') }}
-            </button>
-          }
-
           @if (error()) {
             <div class="error-banner" role="alert">
               ⚠️ {{ error() }}
@@ -749,7 +736,6 @@ export class CompanyDealDetailComponent implements OnInit {
   protected readonly error = signal('');
   protected readonly rejectReasons = signal<LookupItem[]>([]);
   protected readonly acceptTerms = signal(false);
-  protected readonly confirmCancel = signal(false);
   protected readonly showRejectDeal = signal(false);
   protected readonly rejectReasonId = signal<number | null>(null);
   protected readonly rejectNote = signal('');
@@ -864,7 +850,7 @@ export class CompanyDealDetailComponent implements OnInit {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `e-contract-${this.deal()?.number ?? this.dealId}.html`;
+        a.download = `e-contract-${this.deal()?.number ?? this.dealId}.pdf`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -924,17 +910,7 @@ export class CompanyDealDetailComponent implements OnInit {
     });
   }
 
-  protected submit(): void { this.refresh((id) => this.dealsService.submitCompanyDeal(id)); }
   protected accept(): void { this.refresh((id) => this.dealsService.acceptCompanyDeal(id)); }
-
-  protected cancel(): void {
-    if (!this.confirmCancel()) {
-      this.confirmCancel.set(true);
-      return;
-    }
-    this.confirmCancel.set(false);
-    this.refresh((id) => this.dealsService.cancelCompanyDeal(id));
-  }
 
   protected confirmRejectDeal(): void {
     const reasonId = this.rejectReasonId();

@@ -416,8 +416,15 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
 
         var page = Math.Max(r.Page, 1);
         var pageSize = Math.Clamp(r.PageSize, 1, 50);
+        // Visibility is role-aware: a draft was never sent, so only its
+        // creator sees it. The counterparty sees a deal only once it was
+        // submitted — otherwise both companies would see the same "draft"
+        // state and the counterparty would wait on a deal she was never
+        // asked about. The tab filter below composes with this: for a
+        // counterparty, "new" is Pending deals only.
         var query = db.CompanyDeals.AsNoTracking()
-            .Where(d => d.CreatorUserId == userId || d.CounterpartyUserId == userId);
+            .Where(d => d.CreatorUserId == userId
+                || (d.CounterpartyUserId == userId && d.Status != CompanyDealStatus.Draft));
         if (status is not null) query = query.Where(d => d.Status == status);
         else if (tabStatuses is not null) query = query.Where(d => tabStatuses.Contains(d.Status));
         var total = await query.CountAsync(ct);
@@ -469,7 +476,8 @@ public sealed class GetCompanyDealHandler(
     {
         if (currentUser.UserId is not { } userId) return CommonErrors.Unauthorized;
         var deal = await db.CompanyDeals.FirstOrDefaultAsync(d => d.Id == r.Id, ct);
-        if (deal is null || (deal.CreatorUserId != userId && deal.CounterpartyUserId != userId))
+        if (deal is null || (deal.CreatorUserId != userId && deal.CounterpartyUserId != userId)
+            || (deal.CounterpartyUserId == userId && deal.CreatorUserId != userId && deal.Status == CompanyDealStatus.Draft))
             return CompanyDealErrors.NotFound;
         return await CompanyDealMapper.DetailAsync(db, deal, userId, ct, files);
     }

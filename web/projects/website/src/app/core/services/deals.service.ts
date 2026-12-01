@@ -428,6 +428,14 @@ export interface CompanyDealsHome {
   totalEntitlements: number;
   activeDealsCount: number;
   upcomingInstallments: CompanyUpcomingInstallment[];
+  // List tab counts on the deals visible to me (a counterparty never sees
+  // drafts, so her "new" count is Pending deals only).
+  tabNewCount: number;
+  tabActiveCount: number;
+  tabCompletedCount: number;
+  // Deals that need MY action right now (my unsent drafts, Pending deals
+  // where I am the counterparty, installments awaiting my approval).
+  needsAttentionCount: number;
 }
 
 export interface InstallmentFundSession {

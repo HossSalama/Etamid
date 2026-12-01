@@ -7,8 +7,10 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
 /**
  * Company deal success screen (deal success -company.png): shown after the
- * wizard creates a Draft. The deal is NOT submitted yet — the detail page
- * submits it, which is when the counterparty is notified.
+ * wizard creates AND submits the deal, so the counterparty is already
+ * notified by the time this screen shows ("وسيتم إشعار الطرف الآخر").
+ * Design exact: the only button is "العودة الى الرئيسية" — the deal lives
+ * on the home (upcoming list) and the deals list from here on.
  */
 @Component({
   selector: 'app-company-deal-success',
@@ -58,9 +60,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
             </div>
           </section>
 
-          <a [routerLink]="['/company-deals', d.id]" class="btn btn-black btn-lg success-btn">
-            {{ lang.t('company_success_view') }}
-          </a>
           <a routerLink="/home" class="btn btn-outline-coral btn-lg success-btn">
             {{ lang.t('company_success_home') }}
           </a>

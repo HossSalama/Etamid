@@ -10,5 +10,12 @@
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="QuestPDF" />
+  </ItemGroup>
+  <!-- E-contract PDF: Arabic fonts embedded so rendering never depends on
+       server-installed fonts. Amiri (OFL) — static Regular + Bold. -->
+  <ItemGroup>
+    <EmbeddedResource Include="CompanyDeals\Fonts\Amiri-Regular.ttf" />
+    <EmbeddedResource Include="CompanyDeals\Fonts\Amiri-Bold.ttf" />
   </ItemGroup>
 </Project>
