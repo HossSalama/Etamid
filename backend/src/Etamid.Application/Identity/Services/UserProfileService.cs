@@ -53,5 +53,8 @@ public sealed class UserProfileService(IApplicationDbContext db, IFileUrlResolve
     }
 
     public async Task<AuthResultDto> ToAuthResultAsync(TokenPair pair, CancellationToken ct)
-        => new(pair.AccessToken, pair.RefreshToken, pair.ExpiresInSeconds, await BuildAsync(pair.User, ct));
+        // The app sends the user to the verify screen while the email is
+        // unverified (e.g. after an email change); login itself stays open.
+        => new(pair.AccessToken, pair.RefreshToken, pair.ExpiresInSeconds, await BuildAsync(pair.User, ct),
+            pair.User.EmailVerifiedAt is null);
 }

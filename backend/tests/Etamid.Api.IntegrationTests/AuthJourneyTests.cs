@@ -151,6 +151,44 @@ public class AuthJourneyTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     private static string Base64Url(string text)
         => Convert.ToBase64String(Encoding.UTF8.GetBytes(text)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
+    private Task<HttpResponseMessage> Put(string url, object? body, string bearer)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Put, url);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        return _client.SendAsync(req);
+    }
+
+    [Fact]
+    public async Task Login_returns_needVerify_until_the_new_email_is_verified()
+    {
+        await RegisterAndVerify("0501110019", "nv1@example.com");
+
+        var first = await Post("/api/v1/auth/login", new { phone = "0501110019", password = Password });
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstData = (await Json(first)).GetProperty("data");
+        firstData.GetProperty("needVerify").GetBoolean().Should().BeFalse();
+        var access = firstData.GetProperty("accessToken").GetString()!;
+
+        // The registration OTP was issued seconds ago; move past the 60s
+        // resend cooldown so the changed email's code is actually sent.
+        factory.Clock.Advance(TimeSpan.FromSeconds(61));
+
+        var put = await Put("/api/v1/me", new { email = "nv1.new@example.com" }, access);
+        (await Json(put)).GetProperty("data").GetProperty("emailChanged").GetBoolean().Should().BeTrue();
+
+        var second = await Post("/api/v1/auth/login", new { phone = "0501110019", password = Password });
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Json(second)).GetProperty("data").GetProperty("needVerify").GetBoolean().Should().BeTrue();
+
+        var verify = await VerifyEmail("0501110019", factory.Emails.CodeFor("nv1.new@example.com"));
+        verify.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var third = await Post("/api/v1/auth/login", new { phone = "0501110019", password = Password });
+        third.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Json(third)).GetProperty("data").GetProperty("needVerify").GetBoolean().Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_code_works_once()
     {

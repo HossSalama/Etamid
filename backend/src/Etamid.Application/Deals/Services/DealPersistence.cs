@@ -1,3 +1,4 @@
+using Etamid.Application.Common;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Deals;
 using Etamid.Domain.Deals;
@@ -73,15 +74,14 @@ internal static class DealMapper
         var wallet = await db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == viewerId, ct);
         var walletAvailableBalance = wallet is { Activated: true } ? wallet.AvailableBalance : 0m;
 
-        // A rejected deal carries its reason: the name comes from the reject_reason
-        // lookup (both languages, like the shipping company names); null otherwise.
-        string? rejectReasonAr = null, rejectReasonEn = null;
+        // A rejected deal carries its reason as one localized string (Accept-Language),
+        // like the lookup names; null otherwise.
+        string? rejectReason = null;
         if (d.RejectReasonId is { } reasonId)
         {
             var reason = await db.Lookups.AsNoTracking()
                 .FirstOrDefaultAsync(l => l.Id == reasonId && l.Type == "reject_reason", ct);
-            rejectReasonAr = reason?.NameAr;
-            rejectReasonEn = reason?.NameEn;
+            rejectReason = reason is null ? null : LanguageHelper.Pick(reason.NameAr, reason.NameEn);
         }
 
         // DealAvatar is the deal's product image under the name the Flutter app
@@ -99,7 +99,7 @@ internal static class DealMapper
             companyAr, companyEn, addressText,
             DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
             d.DealDetails, walletAvailableBalance,
-            rejectReasonAr, rejectReasonEn, d.RejectNote);
+            rejectReason, d.RejectNote);
     }
 
     /// <summary>

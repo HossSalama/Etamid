@@ -27,6 +27,6 @@ public sealed record UserDto(
     BankAccountDto? BankAccount,
     CompanyInfoDto? Company);
 
-public sealed record AuthResultDto(string AccessToken, string RefreshToken, int ExpiresInSeconds, UserDto User);
+public sealed record AuthResultDto(string AccessToken, string RefreshToken, int ExpiresInSeconds, UserDto User, bool NeedVerify = false);
 
 public sealed record TermsDto(string Version, string Title, IReadOnlyList<string> Items);
