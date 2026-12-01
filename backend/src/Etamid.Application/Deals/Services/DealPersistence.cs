@@ -73,6 +73,17 @@ internal static class DealMapper
         var wallet = await db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == viewerId, ct);
         var walletAvailableBalance = wallet is { Activated: true } ? wallet.AvailableBalance : 0m;
 
+        // A rejected deal carries its reason: the name comes from the reject_reason
+        // lookup (both languages, like the shipping company names); null otherwise.
+        string? rejectReasonAr = null, rejectReasonEn = null;
+        if (d.RejectReasonId is { } reasonId)
+        {
+            var reason = await db.Lookups.AsNoTracking()
+                .FirstOrDefaultAsync(l => l.Id == reasonId && l.Type == "reject_reason", ct);
+            rejectReasonAr = reason?.NameAr;
+            rejectReasonEn = reason?.NameEn;
+        }
+
         // DealAvatar is the deal's product image under the name the Flutter app
         // asks for — deliberately the same value as ImageUrl, not a second image.
         return new DealDetailDto(
@@ -87,7 +98,8 @@ internal static class DealMapper
             DealActions.For(d, viewerId, now, pendingEdit, alreadyRated), timeline, imageUrl, imageUrl,
             companyAr, companyEn, addressText,
             DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
-            d.DealDetails, walletAvailableBalance);
+            d.DealDetails, walletAvailableBalance,
+            rejectReasonAr, rejectReasonEn, d.RejectNote);
     }
 
     /// <summary>
