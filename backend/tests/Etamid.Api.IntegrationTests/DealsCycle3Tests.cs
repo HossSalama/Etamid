@@ -436,6 +436,11 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         reject.StatusCode.Should().Be(HttpStatusCode.OK, await reject.Content.ReadAsStringAsync());
         (await StatusOf(buyer, id)).Should().Be("rejected");
 
+        var data = (await Json(reject)).GetProperty("data");
+        data.GetProperty("rejectReasonNameAr").GetString().Should().Be("المنتج غير مطابق للوصف");
+        data.GetProperty("rejectReasonNameEn").GetString().Should().Be("Product does not match the description");
+        data.GetProperty("rejectNote").GetString().Should().Be("not available");
+
         (await Post(buyer.Client, $"/api/v1/deals/{id}/fund", null, Key())).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
