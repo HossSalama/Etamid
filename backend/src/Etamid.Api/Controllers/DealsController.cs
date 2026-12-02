@@ -32,9 +32,13 @@ public sealed class DealsController : BaseApiController
     /// not a replacement. The file goes through the same upload rules as
     /// POST /uploads (jpg/png/webp, up to 10MB, real type sniffed from the
     /// first bytes); a bad file fails the whole create, nothing is created.
+    /// Hidden from Swagger: an OpenAPI path holds one operation per method,
+    /// so two POSTs on /api/v1/deals break doc generation. Postman/Flutter
+    /// use this endpoint directly; Swagger documents the JSON one.
     /// </summary>
     [HttpPost]
     [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
     [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
     public async Task<IActionResult> CreateFromForm([FromForm] CreateDealForm form, CancellationToken ct)
     {
