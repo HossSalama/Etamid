@@ -99,7 +99,7 @@ public class DeleteAccountTests(EtamidFactory factory) : IClassFixture<EtamidFac
         var create = await seller.Client.PostAsJsonAsync("/api/v1/deals", new
         {
             title = "Phone", buyerPhoneOrCode = buyer.Phone, description = "Used phone", amount = 500m,
-            durationValue = 3, durationUnit = "day", needShipping = false, acceptTerms = true
+            durationValue = 3, durationUnit = "day", needShipping = false
         });
         (await Json(create)).GetProperty("success").GetBoolean().Should().BeTrue();
 

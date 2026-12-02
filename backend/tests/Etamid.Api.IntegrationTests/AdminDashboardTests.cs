@@ -102,8 +102,7 @@ public class AdminDashboardTests(EtamidFactory factory) : IClassFixture<EtamidFa
             amount,
             durationValue = 24,
             durationUnit = "hour",
-            needShipping = false,
-            acceptTerms = true
+            needShipping = false
         });
         create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
         return (await Data(create)).GetProperty("id").GetInt64();

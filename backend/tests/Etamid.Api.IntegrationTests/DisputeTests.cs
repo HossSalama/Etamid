@@ -74,7 +74,7 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount, durationValue = hours, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount, durationValue = hours, durationUnit = "hour", needShipping = false
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
