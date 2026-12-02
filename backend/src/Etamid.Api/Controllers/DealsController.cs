@@ -1,6 +1,8 @@
+using Etamid.Application.Deals;
 using Etamid.Application.Deals.Commands;
 using Etamid.Application.Deals.Queries;
 using Etamid.Application.Disputes;
+using Etamid.Application.Files;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -19,8 +21,39 @@ public sealed class DealsController : BaseApiController
             : Request.Headers.TryGetValue("Idempotency-Key", out var alt) ? alt.ToString().Trim() : string.Empty;
 
     [HttpPost]
+    [Consumes("application/json")]
     public async Task<IActionResult> Create(CreateDealCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command, ct), "DEAL_CREATED", StatusCodes.Status201Created);
+
+    /// <summary>
+    /// Create a deal with the product photo attached in the same request:
+    /// multipart/form-data with the deal fields plus an optional "image" file.
+    /// The JSON endpoint above stays as-is — this is an additive alternative,
+    /// not a replacement. The file goes through the same upload rules as
+    /// POST /uploads (jpg/png/webp, up to 10MB, real type sniffed from the
+    /// first bytes); a bad file fails the whole create, nothing is created.
+    /// </summary>
+    [HttpPost]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> CreateFromForm([FromForm] CreateDealForm form, CancellationToken ct)
+    {
+        var imagePublicId = form.ImagePublicId;
+        if (form.Image is not null && form.Image.Length > 0)
+        {
+            await using var stream = form.Image.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadFileCommand(stream, form.Image.FileName, "deal_image"), ct);
+            if (uploaded.IsFailure) return Respond<DealDetailDto>(uploaded.Error);
+            imagePublicId = uploaded.Value.FileId;
+        }
+
+        var command = new CreateDealCommand(
+            form.Title ?? string.Empty, form.BuyerPhoneOrCode ?? string.Empty,
+            form.Description ?? string.Empty, form.Amount, form.DurationValue,
+            form.DurationUnit ?? string.Empty, form.NeedShipping, form.ShippingCompanyId,
+            imagePublicId, form.DealDetails);
+        return Respond(await Sender.Send(command, ct), "DEAL_CREATED", StatusCodes.Status201Created);
+    }
 
     [HttpGet]
     public async Task<IActionResult> List(

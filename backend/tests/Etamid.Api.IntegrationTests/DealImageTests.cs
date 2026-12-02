@@ -137,4 +137,62 @@ public class DealImageTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
         (await Json(r)).GetProperty("errors")[0].GetProperty("code").GetString().Should().Be("FILE_TYPE_NOT_ALLOWED");
     }
+
+    // ---------- Create with the photo attached in the same request ----------
+
+    private static MultipartFormDataContent DealForm(Party buyer, byte[]? imageBytes = null, string fileName = "product.png")
+    {
+        var content = new MultipartFormDataContent();
+        content.Add(new StringContent("Used phone"), "title");
+        content.Add(new StringContent(buyer.Phone), "buyerPhoneOrCode");
+        content.Add(new StringContent("iPhone in good condition"), "description");
+        content.Add(new StringContent("1000"), "amount");
+        content.Add(new StringContent("24"), "durationValue");
+        content.Add(new StringContent("hour"), "durationUnit");
+        content.Add(new StringContent("false"), "needShipping");
+        if (imageBytes is not null)
+            content.Add(new ByteArrayContent(imageBytes), "image", fileName);
+        return content;
+    }
+
+    [Fact]
+    public async Task Deal_created_with_image_file_in_the_same_request_returns_its_url()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+
+        using var content = DealForm(buyer, PngBytes);
+        var r = await seller.Client.PostAsync("/api/v1/deals", content);
+        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+        var created = (await Json(r)).GetProperty("data");
+        created.GetProperty("imageUrl").GetString().Should().Contain("deals/");
+
+        var id = created.GetProperty("id").GetInt64();
+        var detail = (await Json(await buyer.Client.GetAsync($"/api/v1/deals/{id}"))).GetProperty("data");
+        detail.GetProperty("imageUrl").GetString().Should().Contain("deals/");
+    }
+
+    [Fact]
+    public async Task Deal_form_without_image_creates_deal_with_null_image_url()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+
+        using var content = DealForm(buyer);
+        var r = await seller.Client.PostAsync("/api/v1/deals", content);
+        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+        (await Json(r)).GetProperty("data").GetProperty("imageUrl").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Deal_form_with_non_image_file_is_rejected_and_creates_nothing()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+
+        using var content = DealForm(buyer, "%PDF-1.4 fake"u8.ToArray(), "doc.pdf");
+        var r = await seller.Client.PostAsync("/api/v1/deals", content);
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        (await Json(r)).GetProperty("errors")[0].GetProperty("code").GetString().Should().Be("FILE_TYPE_NOT_ALLOWED");
+    }
 }
