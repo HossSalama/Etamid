@@ -105,7 +105,7 @@ public class SuccessfulDealsTests(EtamidFactory factory) : IClassFixture<EtamidF
     private static async Task<int> LookupSuccessfulDeals(Party who, string sellerPhone)
     {
         var lookup = await Json(await who.Client.GetAsync($"/api/v1/users/lookup?q={sellerPhone}"));
-        return lookup.GetProperty("data").GetProperty("successfulDeals").GetInt32();
+        return lookup.GetProperty("data")[0].GetProperty("successfulDeals").GetInt32();
     }
 
     [Fact]
