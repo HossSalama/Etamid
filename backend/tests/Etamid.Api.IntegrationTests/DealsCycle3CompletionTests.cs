@@ -55,7 +55,7 @@ public class DealsCycle3CompletionTests(EtamidFactory factory) : IClassFixture<E
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount, durationValue = 24, durationUnit = "hour", needShipping = false
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
@@ -107,7 +107,7 @@ public class DealsCycle3CompletionTests(EtamidFactory factory) : IClassFixture<E
     }
 
     [Fact]
-    public async Task Seller_lookup_by_phone_returns_minimal_preview()
+    public async Task Seller_lookup_by_phone_returns_matching_list()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
@@ -115,26 +115,66 @@ public class DealsCycle3CompletionTests(EtamidFactory factory) : IClassFixture<E
         var r = await buyer.Client.GetAsync($"/api/v1/users/lookup?q={seller.Phone}");
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
         var data = (await Json(r)).GetProperty("data");
-        data.GetProperty("name").GetString().Should().NotBeNullOrEmpty();
-        data.GetProperty("code").GetString().Should().NotBeNullOrEmpty();
-        data.TryGetProperty("phone", out _).Should().BeFalse("lookup must not leak the phone number");
-        data.TryGetProperty("email", out _).Should().BeFalse("lookup must not leak the email address");
-        data.TryGetProperty("id", out _).Should().BeFalse("lookup must not leak the user id");
+        data.ValueKind.Should().Be(JsonValueKind.Array);
+        data.GetArrayLength().Should().BeGreaterThanOrEqualTo(1);
+        var first = data[0];
+        first.GetProperty("name").GetString().Should().NotBeNullOrEmpty();
+        first.GetProperty("code").GetString().Should().NotBeNullOrEmpty();
+        first.TryGetProperty("phone", out _).Should().BeFalse("lookup must not leak the phone number");
+        first.TryGetProperty("email", out _).Should().BeFalse("lookup must not leak the email address");
+        first.TryGetProperty("id", out _).Should().BeFalse("lookup must not leak the user id");
     }
 
     [Fact]
-    public async Task Seller_lookup_excludes_self_and_unknown()
+    public async Task Seller_lookup_by_two_digits_returns_list_excluding_self_and_empty_for_unknown()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
-        _ = seller;
 
-        var self = await buyer.Client.GetAsync($"/api/v1/users/lookup?q={buyer.Phone}");
-        self.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await ErrorCode(self)).Should().Be("SELLER_NOT_FOUND");
+        // The seller's public code, via the lookup itself.
+        var lookup = await buyer.Client.GetAsync($"/api/v1/users/lookup?q={seller.Phone}");
+        var sellerCode = (await Json(lookup)).GetProperty("data")[0].GetProperty("code").GetString()!;
+        var buyerLookup = await seller.Client.GetAsync($"/api/v1/users/lookup?q={buyer.Phone}");
+        var buyerCode = (await Json(buyerLookup)).GetProperty("data")[0].GetProperty("code").GetString()!;
+
+        var r = await buyer.Client.GetAsync("/api/v1/users/lookup?q=05044");
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        var data = (await Json(r)).GetProperty("data");
+        data.ValueKind.Should().Be(JsonValueKind.Array);
+        data.GetArrayLength().Should().BeInRange(1, 20);
+        var codes = data.EnumerateArray().Select(e => e.GetProperty("code").GetString()).ToList();
+        codes.Should().Contain(sellerCode);
+        codes.Should().NotContain(buyerCode, "the caller is excluded from their own search");
 
         var unknown = await buyer.Client.GetAsync("/api/v1/users/lookup?q=0599999999");
         unknown.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Json(unknown)).GetProperty("data").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Seller_lookup_by_code_prefix_returns_matching_list()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+
+        var lookup = await buyer.Client.GetAsync($"/api/v1/users/lookup?q={seller.Phone}");
+        var sellerCode = (await Json(lookup)).GetProperty("data")[0].GetProperty("code").GetString()!;
+
+        var r = await buyer.Client.GetAsync($"/api/v1/users/lookup?q={sellerCode[..2]}");
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        var data = (await Json(r)).GetProperty("data");
+        data.ValueKind.Should().Be(JsonValueKind.Array);
+        data.EnumerateArray().Select(e => e.GetProperty("code").GetString()).Should().Contain(sellerCode);
+    }
+
+    [Fact]
+    public async Task Seller_lookup_rejects_a_single_character()
+    {
+        var buyer = await NewUser();
+
+        var r = await buyer.Client.GetAsync("/api/v1/users/lookup?q=0");
+        r.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ErrorCode(r)).Should().Be("INVALID_VALUE");
     }
 
     [Fact]

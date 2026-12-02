@@ -66,7 +66,7 @@ public class DealImageTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true,
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false,
             imagePublicId
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
@@ -119,7 +119,7 @@ public class DealImageTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true,
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false,
             imagePublicId = foreignFileId
         });
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());

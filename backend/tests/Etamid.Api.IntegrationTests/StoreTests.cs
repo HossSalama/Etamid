@@ -80,7 +80,7 @@ public class StoreTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Rated item", buyerPhoneOrCode = buyer.Phone, description = "Item for rating",
-            amount = 500m, durationValue = 1, durationUnit = "day", needShipping = false, acceptTerms = true
+            amount = 500m, durationValue = 1, durationUnit = "day", needShipping = false
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         var id = (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();

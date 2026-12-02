@@ -64,7 +64,7 @@ public class SuccessfulDealsTests(EtamidFactory factory) : IClassFixture<EtamidF
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
@@ -105,7 +105,7 @@ public class SuccessfulDealsTests(EtamidFactory factory) : IClassFixture<EtamidF
     private static async Task<int> LookupSuccessfulDeals(Party who, string sellerPhone)
     {
         var lookup = await Json(await who.Client.GetAsync($"/api/v1/users/lookup?q={sellerPhone}"));
-        return lookup.GetProperty("data").GetProperty("successfulDeals").GetInt32();
+        return lookup.GetProperty("data")[0].GetProperty("successfulDeals").GetInt32();
     }
 
     [Fact]

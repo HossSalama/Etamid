@@ -90,7 +90,7 @@ public class AdminUsersTests(EtamidFactory factory) : IClassFixture<EtamidFactor
         var r = await seller.Client!.PostAsJsonAsync("/api/v1/deals", new
         {
             title = "Admin users test deal", buyerPhoneOrCode = buyer.Phone, description = "Test",
-            amount = 500m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount = 500m, durationValue = 24, durationUnit = "hour", needShipping = false
         });
         (await Succeeded(r)).Should().BeTrue(await r.Content.ReadAsStringAsync());
         return (await Data(r)).GetProperty("id").GetInt64();

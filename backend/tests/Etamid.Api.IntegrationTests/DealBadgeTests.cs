@@ -49,7 +49,7 @@ public class DealBadgeTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         var r = await seller.Client.PostAsJsonAsync("/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();

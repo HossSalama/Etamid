@@ -65,7 +65,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount, durationValue = hours, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount, durationValue = hours, durationUnit = "hour", needShipping = false
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
@@ -457,7 +457,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var self = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "t", buyerPhoneOrCode = seller.Phone, description = "d", amount = 100m,
-            durationValue = 1, durationUnit = "day", needShipping = false, acceptTerms = true
+            durationValue = 1, durationUnit = "day", needShipping = false
         });
         self.StatusCode.Should().Be(HttpStatusCode.OK);
         (await ErrorCode(self)).Should().Be("DEAL_SAME_PARTIES");
@@ -465,21 +465,23 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var badAmount = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "t", buyerPhoneOrCode = buyer.Phone, description = "d", amount = 10.555m,
-            durationValue = 1, durationUnit = "day", needShipping = false, acceptTerms = true
+            durationValue = 1, durationUnit = "day", needShipping = false
         });
         badAmount.StatusCode.Should().Be(HttpStatusCode.OK);
 
+        // Terms are enforced by the create-deal screen's checkbox, not by
+        // the API: a create without acceptTerms succeeds.
         var noTerms = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "t", buyerPhoneOrCode = buyer.Phone, description = "d", amount = 100m,
-            durationValue = 1, durationUnit = "day", needShipping = false, acceptTerms = false
+            durationValue = 1, durationUnit = "day", needShipping = false
         });
-        noTerms.StatusCode.Should().Be(HttpStatusCode.OK);
+        noTerms.StatusCode.Should().Be(HttpStatusCode.Created, await noTerms.Content.ReadAsStringAsync());
 
         var unknownBuyer = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "t", buyerPhoneOrCode = "0599999999", description = "d", amount = 100m,
-            durationValue = 1, durationUnit = "day", needShipping = false, acceptTerms = true
+            durationValue = 1, durationUnit = "day", needShipping = false
         });
         unknownBuyer.StatusCode.Should().Be(HttpStatusCode.OK);
         (await ErrorCode(unknownBuyer)).Should().Be("BUYER_NOT_FOUND");
@@ -501,7 +503,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "t", buyerPhoneOrCode = buyer.Phone, description = "d", amount,
-            durationValue = 1, durationUnit = "day", needShipping = false, acceptTerms = true
+            durationValue = 1, durationUnit = "day", needShipping = false
         });
         r.StatusCode.Should().Be(HttpStatusCode.OK);
         (await ErrorCode(r)).Should().Be("DEAL_AMOUNT_INVALID");
@@ -532,7 +534,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         {
             title = "Shipped item", buyerPhoneOrCode = buyer.Phone, description = "Delivery to buyer address",
             amount = 250m, durationValue = 3, durationUnit = "day", needShipping = true,
-            shippingCompanyId, acceptTerms = true
+            shippingCompanyId
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
@@ -568,7 +570,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "Short summary",
             dealDetails = "Full condition report: battery health 100%, original box and charger included, no scratches.",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
         });
         create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
         var id = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();

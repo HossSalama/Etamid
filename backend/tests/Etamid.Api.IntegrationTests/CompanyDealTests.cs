@@ -233,22 +233,22 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var otherCompany = await NewCompany();
         var individual = await NewUser();
 
-        // With companyOnly, an individual is not a match at all.
+        // With companyOnly, an individual is not a match at all: the list
+        // comes back empty instead of an error.
         var rejected = await company.Client.GetAsync(
             $"/api/v1/users/lookup?q={Uri.EscapeDataString(individual.Phone)}&companyOnly=true");
         rejected.StatusCode.Should().Be(HttpStatusCode.OK, await rejected.Content.ReadAsStringAsync());
-        (await Json(rejected)).GetProperty("errors")[0].GetProperty("code").GetString()
-            .Should().Be("COUNTERPARTY_NOT_FOUND");
+        (await Data(rejected)).GetArrayLength().Should().Be(0);
 
         // ...but the same individual still resolves without the flag, so the
         // individual-deal seller preview keeps working unchanged.
         var plain = await company.Client.GetAsync($"/api/v1/users/lookup?q={Uri.EscapeDataString(individual.Phone)}");
         plain.StatusCode.Should().Be(HttpStatusCode.OK, await plain.Content.ReadAsStringAsync());
-        (await Data(plain)).GetProperty("sellerId").GetInt64().Should().BeGreaterThan(0);
+        (await Data(plain))[0].GetProperty("sellerId").GetInt64().Should().BeGreaterThan(0);
         var ok = await company.Client.GetAsync(
                $"/api/v1/users/lookup?q={Uri.EscapeDataString(otherCompany.Phone)}&companyOnly=true");
         ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
-        (await Data(ok)).GetProperty("name").GetString().Should().NotBeNullOrEmpty();
+        (await Data(ok))[0].GetProperty("name").GetString().Should().NotBeNullOrEmpty();
     }
 
     [Fact]

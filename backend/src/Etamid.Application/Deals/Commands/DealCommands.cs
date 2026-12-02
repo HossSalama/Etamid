@@ -23,7 +23,7 @@ namespace Etamid.Application.Deals.Commands;
 public sealed record CreateDealCommand(
     string Title, string BuyerPhoneOrCode, string Description, decimal Amount,
     int DurationValue, string DurationUnit, bool NeedShipping,
-    long? ShippingCompanyId, bool AcceptTerms,
+    long? ShippingCompanyId,
     string? ImagePublicId = null, string? DealDetails = null) : IRequest<Result<DealDetailDto>>;
 
 public sealed class CreateDealValidator : AbstractValidator<CreateDealCommand>
@@ -47,7 +47,6 @@ public sealed class CreateDealValidator : AbstractValidator<CreateDealCommand>
             .Must(u => u.Equals("hour", StringComparison.OrdinalIgnoreCase) || u.Equals("day", StringComparison.OrdinalIgnoreCase))
             .WithErrorCode("INVALID_VALUE");
         RuleFor(x => x.ShippingCompanyId).NotNull().WithErrorCode("REQUIRED").When(x => x.NeedShipping);
-        RuleFor(x => x.AcceptTerms).Equal(true).WithErrorCode("TERMS_NOT_ACCEPTED");
         RuleFor(x => x.ImagePublicId)
             .Must(id => string.IsNullOrWhiteSpace(id) || Guid.TryParse(id.Trim(), out _))
             .WithErrorCode("INVALID_VALUE");

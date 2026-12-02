@@ -143,7 +143,7 @@ public class SupportTicketTests(EtamidFactory factory) : IClassFixture<EtamidFac
         var deal = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
         });
         deal.StatusCode.Should().Be(HttpStatusCode.Created, await deal.Content.ReadAsStringAsync());
         var dealId = (await Data(deal)).GetProperty("id").GetInt64();

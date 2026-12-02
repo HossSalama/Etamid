@@ -72,7 +72,7 @@ public class ShopTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         add.StatusCode.Should().Be(HttpStatusCode.Created, await add.Content.ReadAsStringAsync());
 
         var lookup = await Json(await buyer.Client.GetAsync($"/api/v1/users/lookup?q={seller.Phone}"));
-        var sellerCode = lookup.GetProperty("data").GetProperty("code").GetString()!;
+        var sellerCode = lookup.GetProperty("data")[0].GetProperty("code").GetString()!;
 
         var shop = await Json(await buyer.Client.GetAsync("/api/v1/products"));
         var items = shop.GetProperty("data");
@@ -155,6 +155,6 @@ public class ShopTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var sellerId = await UserIdOf(seller.Phone);
 
         var lookup = await Json(await buyer.Client.GetAsync($"/api/v1/users/lookup?q={seller.Phone}"));
-        lookup.GetProperty("data").GetProperty("sellerId").GetInt64().Should().Be(sellerId);
+        lookup.GetProperty("data")[0].GetProperty("sellerId").GetInt64().Should().Be(sellerId);
     }
 }

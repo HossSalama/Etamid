@@ -83,7 +83,7 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var create = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
         });
         create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
         var id = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
@@ -239,7 +239,7 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var create = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false, acceptTerms = true
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
         });
         create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
         var dealId = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();

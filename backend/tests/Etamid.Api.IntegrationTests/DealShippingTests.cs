@@ -73,7 +73,7 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         {
             title = "Shipped item", buyerPhoneOrCode = buyer.Phone, description = "Delivery to buyer address",
             amount = 250m, durationValue = 3, durationUnit = "day", needShipping = true,
-            shippingCompanyId = companyId, acceptTerms = true
+            shippingCompanyId = companyId
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
@@ -173,7 +173,7 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         var r = await Post(seller.Client, "/api/v1/deals", new
         {
             title = "Pickup item", buyerPhoneOrCode = buyer.Phone, description = "No shipping",
-            amount = 100m, durationValue = 1, durationUnit = "day", needShipping = false, acceptTerms = true
+            amount = 100m, durationValue = 1, durationUnit = "day", needShipping = false
         });
         var id = (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
         (await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { acceptTerms = true })).StatusCode.Should().Be(HttpStatusCode.OK);
