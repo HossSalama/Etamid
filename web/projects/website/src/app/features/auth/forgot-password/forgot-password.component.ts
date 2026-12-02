@@ -13,7 +13,7 @@ import { LanguageService } from '../../../core/services/language.service';
       <!-- Top Navigation -->
       <header class="top-nav">
         <button type="button" class="back-btn" (click)="goBack()">
-          <span class="arrow">&gt;</span>
+          <span class="arrow">{{ lang.isAr() ? '›' : '‹' }}</span>
         </button>
         <div class="lang-selector" (click)="lang.toggleLanguage()" [title]="lang.otherLangLabel()">
           <span>{{ lang.langLabel() }}</span>
@@ -164,6 +164,9 @@ import { LanguageService } from '../../../core/services/language.service';
                     <span class="coral-timer">(00:{{ countdown() < 10 ? '0' + countdown() : countdown() }})</span>
                   </p>
                 } @else {
+                  <p class="resend-text">
+                    {{ lang.t('verify_didnt_receive') }}
+                  </p>
                   <button
                     type="button"
                     class="resend-action-btn"
@@ -250,9 +253,10 @@ import { LanguageService } from '../../../core/services/language.service';
         @if (isSuccess()) {
           <div class="modal-backdrop">
             <div class="success-bottom-sheet">
-              <div class="shield-badge">
-                <div class="shield-icon">🛡️</div>
-                <div class="check-mark">✓</div>
+              <div class="success-seal" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 6L9 17l-5-5"></path>
+                </svg>
               </div>
               <h3 class="success-title">{{ lang.t('forgot_success_title') }}</h3>
               <p class="success-subtitle">
@@ -328,6 +332,17 @@ import { LanguageService } from '../../../core/services/language.service';
       align-items: stretch;
     }
 
+    /* Tablet gap (768–1099px): cap the action column so buttons don't
+       stretch full width. */
+    @media (min-width: 768px) and (max-width: 1099px) {
+      .content-body {
+        width: 100%;
+        max-width: 440px;
+        margin-inline: auto;
+        box-sizing: border-box;
+      }
+    }
+
     .logo-section {
       text-align: center;
       margin: 0.5rem 0 1.25rem;
@@ -377,9 +392,9 @@ import { LanguageService } from '../../../core/services/language.service';
 
       &.active {
         .step-circle {
-          background: #eb5757;
-          color: #ffffff;
-          box-shadow: 0 4px 10px rgba(235, 87, 87, 0.35);
+          background: #ffffff;
+          color: #eb5757;
+          border: 1.5px solid #eb5757;
         }
 
         .step-label {
@@ -390,7 +405,7 @@ import { LanguageService } from '../../../core/services/language.service';
 
       &.completed {
         .step-circle {
-          background: #eb5757;
+          background: #22c55e;
           color: #ffffff;
         }
 
@@ -530,7 +545,9 @@ import { LanguageService } from '../../../core/services/language.service';
       margin: 0.5rem 0 1.25rem;
 
       .otp-box {
-        width: 48px;
+        flex: 1;
+        max-width: 48px;
+        min-width: 0;
         height: 54px;
         border: 1.5px solid #d1d5db;
         border-radius: 12px;
@@ -659,35 +676,15 @@ import { LanguageService } from '../../../core/services/language.service';
       animation: slideUp 0.3s ease;
       box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.15);
 
-      .shield-badge {
-        position: relative;
+      .success-seal {
         width: 80px;
         height: 80px;
         margin-bottom: 1.25rem;
+        border-radius: 50%;
+        background: #22c55e;
         display: flex;
         align-items: center;
         justify-content: center;
-
-        .shield-icon {
-          font-size: 4rem;
-        }
-
-        .check-mark {
-          position: absolute;
-          bottom: 4px;
-          inset-inline-end: 4px;
-          background: #10b981;
-          color: white;
-          width: 26px;
-          height: 26px;
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: 900;
-          font-size: 0.9rem;
-          border: 2px solid white;
-        }
       }
 
       .success-title {

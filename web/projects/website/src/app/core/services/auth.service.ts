@@ -20,6 +20,16 @@ import {
   ResendOtpRequest,
 } from '../models/auth.models';
 
+export interface NafathStartDto {
+  requestId: string;
+  randomNumber: string;
+  expiresInSeconds: number;
+}
+
+export interface NafathStatusDto {
+  status: string;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -112,6 +122,28 @@ export class AuthService {
         }
       })
     );
+  }
+
+  /** Change password while logged in: PUT /api/v1/me/password. */
+  changePassword(currentPassword: string, newPassword: string): Observable<ApiResponse<null>> {
+    return this.http.put<ApiResponse<null>>('/api/v1/me/password', { currentPassword, newPassword });
+  }
+
+  /** Delete my account (soft delete): DELETE /api/v1/me with the password. */
+  deleteAccount(password: string): Observable<ApiResponse<null>> {
+    return this.http.delete<ApiResponse<null>>('/api/v1/me', { body: { password } });
+  }
+
+  /** Nafath verification: POST /api/v1/me/kyc/nafath/start. */
+  startNafath(): Observable<ApiResponse<NafathStartDto | null>> {
+    return this.http.post<ApiResponse<NafathStartDto | null>>('/api/v1/me/kyc/nafath/start', {});
+  }
+
+  /** Nafath verification status: GET /api/v1/me/kyc/nafath/status?requestId=. */
+  getNafathStatus(requestId: string): Observable<ApiResponse<NafathStatusDto | null>> {
+    return this.http.get<ApiResponse<NafathStatusDto | null>>('/api/v1/me/kyc/nafath/status', {
+      params: { requestId },
+    });
   }
 
   logout(): void {

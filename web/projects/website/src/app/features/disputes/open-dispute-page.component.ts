@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   DealsService,
+  DealDetail,
   DisputeDetail,
   LookupItem,
 } from '../../core/services/deals.service';
@@ -50,7 +51,18 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
           <section class="app-card deal-card">
             <div class="deal-card-top">
-              <span class="badge badge-neutral">#{{ opened()!.dealId }}</span>
+              @if (dealDetail()?.imageUrl) {
+                <img class="deal-thumb" [src]="dealDetail()!.imageUrl" [alt]="opened()!.dealTitle" />
+              } @else {
+                <span class="deal-thumb deal-thumb-empty" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#eb5757" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"></path>
+                    <path d="M3 8l9 5 9-5"></path>
+                    <path d="M12 13v8"></path>
+                  </svg>
+                </span>
+              }
+              <span class="badge badge-neutral">#{{ dealDetail()?.number ?? opened()!.dealId }}</span>
               <div class="deal-card-info">
                 <strong class="deal-title">{{ opened()!.dealTitle }}</strong>
                 <p class="deal-amount">{{ opened()!.dealAmount }} {{ opened()!.dealCurrency }}</p>
@@ -316,6 +328,20 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       align-items: center;
       gap: 0.75rem;
     }
+    .deal-thumb {
+      width: 56px;
+      height: 56px;
+      border-radius: 12px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+    .deal-thumb-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff1f2;
+      border: 1px solid #fecdd3;
+    }
     .deal-card-info { display: flex; flex-direction: column; gap: 0.15rem; }
     .deal-title { font-size: 1rem; color: #111827; }
     .deal-amount { color: #eb5757; font-weight: 800; margin: 0; }
@@ -398,6 +424,7 @@ export class OpenDisputePageComponent implements OnInit {
   readonly isSubmitting = signal(false);
   readonly showConfirm = signal(false);
   readonly opened = signal<DisputeDetail | null>(null);
+  readonly dealDetail = signal<DealDetail | null>(null);
   readonly error = signal<string | null>(null);
 
   selectedReasonId: number | null = null;
@@ -432,6 +459,9 @@ export class OpenDisputePageComponent implements OnInit {
     this.dealsApi.getDealDetail(this.dealId).subscribe({
       next: (response) => {
         this.isLoading.set(false);
+        // Keep the deal detail: the success screen shows its public number
+        // (not the internal deal id) and its product thumbnail.
+        if (response.success && response.data) this.dealDetail.set(response.data);
         // Only the buyer, while the deal is in inspection, may open a dispute.
         this.canOpen.set(
           !!response.success

@@ -131,6 +131,15 @@ import { LanguageService } from '../../../core/services/language.service';
       gap: 0.85rem;
       padding: 1.5rem 2rem 2.5rem;
 
+      /* Tablet gap (768–1099px): cap the action column so buttons don't
+         stretch full width. */
+      @media (min-width: 768px) and (max-width: 1099px) {
+        width: 100%;
+        max-width: 440px;
+        margin-inline: auto;
+        box-sizing: border-box;
+      }
+
       .btn {
         width: 100%;
         height: 52px;

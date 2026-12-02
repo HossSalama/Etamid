@@ -35,28 +35,6 @@ export type NavTab = 'home' | 'deals' | 'shop' | 'company' | 'wallet' | 'profile
       <button
         type="button"
         class="nav-item"
-        [class.active]="activeNav === 'company'"
-        (click)="onSelect('company')"
-        [attr.aria-current]="activeNav === 'company' ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">🏢</span>
-        <span class="nav-label">{{ lang.t('company_nav') }}</span>
-      </button>
-
-      <button
-        type="button"
-        class="nav-item"
-        [class.active]="activeNav === 'wallet'"
-        (click)="onSelect('wallet')"
-        [attr.aria-current]="activeNav === 'wallet' ? 'page' : null"
-      >
-        <span class="nav-icon" aria-hidden="true">💳</span>
-        <span class="nav-label">{{ lang.t('home_nav_wallet') }}</span>
-      </button>
-
-      <button
-        type="button"
-        class="nav-item"
         [class.active]="activeNav === 'profile'"
         (click)="onSelect('profile')"
         [attr.aria-current]="activeNav === 'profile' ? 'page' : null"
@@ -74,32 +52,76 @@ export type NavTab = 'home' | 'deals' | 'shop' | 'company' | 'wallet' | 'profile
         </span>
         <span class="nav-label">{{ lang.t('home_nav_profile') }}</span>
       </button>
+
+      <button
+        type="button"
+        class="nav-item"
+        [class.active]="activeNav === 'wallet'"
+        (click)="onSelect('wallet')"
+        [attr.aria-current]="activeNav === 'wallet' ? 'page' : null"
+      >
+        <span class="nav-icon" aria-hidden="true">💳</span>
+        <span class="nav-label">{{ lang.t('home_nav_wallet') }}</span>
+      </button>
+
+      @if (isCompany()) {
+        <button
+          type="button"
+          class="nav-item"
+          [class.active]="activeNav === 'company'"
+          (click)="onSelect('company')"
+          [attr.aria-current]="activeNav === 'company' ? 'page' : null"
+        >
+          <span class="nav-icon" aria-hidden="true">🏢</span>
+          <span class="nav-label">{{ lang.t('company_nav') }}</span>
+        </button>
+      }
     </nav>
   `,
 })
 export class BottomNavComponent {
-  @Input() activeNav: NavTab = 'home';
+  // No default tab: a page that passes no activeNav highlights nothing
+  // (e.g. notifications). Pages pass their own tab explicitly.
+  @Input() activeNav: NavTab | null = null;
   @Output() readonly navChange = new EventEmitter<NavTab>();
 
   protected readonly lang = inject(LanguageService);
   protected readonly authService = inject(AuthService);
   private readonly router = inject(Router);
 
+  protected isCompany(): boolean {
+    return this.authService.currentUser()?.type === 'company';
+  }
+
   onSelect(tab: NavTab): void {
     if (tab === 'shop') {
       void this.router.navigate(['/shop']);
       return;
     }
-    if (tab === 'company') {
-      void this.router.navigate(['/company-deals']);
+    // حسابي is its own page now (/profile), not a tab inside home.
+    if (tab === 'profile') {
+      void this.router.navigate(['/profile']);
       return;
     }
+    // The wallet is its own page (/wallet) for everyone.
     if (tab === 'wallet') {
       void this.router.navigate(['/wallet']);
       return;
     }
+    // شركات is its own page (/company-deals) for company accounts.
+    if (tab === 'company') {
+      void this.router.navigate(['/company-deals']);
+      return;
+    }
+    // صفقاتي is company-aware: for company accounts the individual
+    // deals section is hidden on home, so go to /company-deals instead
+    // of scrolling to a section that is not there.
+    if (tab === 'deals' && this.isCompany()) {
+      void this.router.navigate(['/company-deals']);
+      return;
+    }
 
-    // Tabs that live on the dashboard: home, deals, wallet, profile
+    // Tabs that live on the dashboard: home, deals
     const currentUrl = this.router.url.split('?')[0];
     if (currentUrl === '/home' || currentUrl === '/') {
       this.navChange.emit(tab);

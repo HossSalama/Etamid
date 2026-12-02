@@ -27,6 +27,12 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       </app-header>
 
       <main class="app-page-shell">
+        <!-- Red greeting hero (same pattern as the individual home greeting). -->
+        <section class="company-hero">
+          <span class="company-hero-welcome">{{ lang.t('home_welcome_back') }}</span>
+          <h1 class="company-hero-name">{{ userName() }}</h1>
+        </section>
+
         <!-- Design tabs: الجديدة / النشطة / المكتملة (backend tab param). -->
         <div class="company-tabs" role="tablist">
           @for (t of tabs; track t) {
@@ -112,6 +118,25 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
         background: #fdf2f2;
       }
     }
+    .company-hero {
+      background: #eb5757;
+      background-image: linear-gradient(135deg, #eb5757 0%, #e04848 100%);
+      border-radius: 18px;
+      padding: 1.25rem 1.5rem;
+      color: #ffffff;
+      box-shadow: 0 10px 25px rgba(235, 87, 87, 0.22);
+    }
+    .company-hero-welcome {
+      font-size: 0.85rem;
+      opacity: 0.9;
+      font-weight: 500;
+      display: block;
+    }
+    .company-hero-name {
+      font-size: 1.4rem;
+      font-weight: 800;
+      margin: 0.15rem 0 0;
+    }
     .company-filters {
       display: flex;
       flex-wrap: wrap;
@@ -120,6 +145,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
     }
     .company-tabs {
       display: flex;
+      flex-wrap: wrap;
       gap: 1.5rem;
       border-bottom: 1px solid #e5e7eb;
       margin-bottom: 1.25rem;
@@ -158,7 +184,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       color: #eb5757;
     }
     .company-card-date {
-      text-align: end;
+      text-align: start;
       color: #9ca3af;
       font-size: 0.8rem;
     }
@@ -310,6 +336,10 @@ export class CompanyDealsComponent implements OnInit {
     if (tab === 'new' || tab === 'active' || tab === 'completed') this.tabFilter.set(tab);
     this.load();
     this.loadTabCounts();
+  }
+
+  protected userName(): string {
+    return this.auth.currentUser()?.name ?? '';
   }
 
   protected tabCount(t: 'new' | 'active' | 'completed'): number {

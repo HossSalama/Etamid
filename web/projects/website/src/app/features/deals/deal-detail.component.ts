@@ -17,11 +17,14 @@ import { LanguageService } from '../../core/services/language.service';
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
         </button>
-        <h1 class="figma-header-title">تفاصيل المعاملة</h1>
+        <h1 class="figma-header-title">{{ lang.t('deal_detail_title') }}</h1>
         <div class="figma-top-spacer"></div>
       </header>
 
       <main class="figma-content">
+        @if (showAcceptedBanner()) {
+          <p class="accepted-banner" role="status">{{ lang.t('deal_accepted_banner') }}</p>
+        }
         @if (isLoading()) {
           <p class="detail-loading" role="status">{{ lang.t('home_deals_loading') }}</p>
         } @else if (loadError()) {
@@ -60,7 +63,7 @@ import { LanguageService } from '../../core/services/language.service';
               <h2 class="deal-title">{{ d.title }}</h2>
               <div class="deal-price-row">
                 <span class="deal-price-amount">{{ (d.amount).toLocaleString() }}</span>
-                <span class="deal-price-currency">ريال</span>
+                <span class="deal-price-currency">{{ lang.t('home_sar') }}</span>
               </div>
             </div>
           </div>
@@ -77,17 +80,19 @@ import { LanguageService } from '../../core/services/language.service';
                 </svg>
               </div>
               <div class="seller-texts">
-                <span class="seller-label">البائع</span>
+                <span class="seller-label">{{ lang.t('open_dispute_seller') }}</span>
                 <strong class="seller-name">{{ d.counterpartyName }}</strong>
               </div>
             </div>
 
-            <!-- WhatsApp Button -->
-            <button type="button" class="btn-whatsapp" (click)="openWhatsApp()" [attr.aria-label]="'تواصل عبر واتساب'">
+            <!-- WhatsApp Button (counterparty number from the API; hidden when absent) -->
+            @if (d.counterpartyWhatsapp) {
+              <button type="button" class="btn-whatsapp" (click)="openWhatsApp()" [attr.aria-label]="lang.t('support_contact_whatsapp_btn')">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.007c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86.174.086.275.072.376-.043.101-.116.433-.506.549-.68.116-.173.231-.145.39-.086.159.058 1.011.477 1.184.564.173.087.289.13.332.203.043.072.043.419-.101.824z"/>
               </svg>
             </button>
+            }
           </div>
 
           <div class="card-inner-divider"></div>
@@ -101,24 +106,24 @@ import { LanguageService } from '../../core/services/language.service';
               </svg>
             </span>
             <span class="escrow-text">
-              تم حجز المبلغ لحين انتهاء الصفقة ({{ (d.amount).toLocaleString() }} ريال).
+              {{ lang.t('deal_detail_escrow_held') }} ({{ (d.amount).toLocaleString() }} {{ lang.t('home_sar') }}).
             </span>
           </div>
         </section>
 
         <!-- 2. تفاصيل الطلب Card -->
         <section class="figma-card">
-          <h3 class="card-section-title">تفاصيل الطلب</h3>
+          <h3 class="card-section-title">{{ lang.t('deal_detail_info') }}</h3>
           <div class="info-data-row">
-            <span class="info-label">تاريخ الطلب:</span>
+            <span class="info-label">{{ lang.t('deal_detail_created') }}:</span>
             <span class="info-val date-num">{{ formattedOrderDate() }}</span>
           </div>
           <div class="info-data-row">
-            <span class="info-label">مدة التنفيذ:</span>
-            <span class="info-val">{{ d.durationValue }} {{ d.durationUnit === 'hour' ? 'ساعات' : 'ايام عمل' }}</span>
+            <span class="info-label">{{ lang.t('deal_detail_duration') }}:</span>
+            <span class="info-val">{{ d.durationValue }} {{ d.durationUnit === 'hour' ? lang.t('deal_detail_unit_hour') : lang.t('deal_detail_unit_day') }}</span>
           </div>
           <div class="info-data-row">
-            <span class="info-label">طريقة الدفع:</span>
+            <span class="info-label">{{ lang.t('deal_detail_payment_method') }}:</span>
             <span class="info-val payment-method-val">
               <span class="apple-logo-txt" aria-hidden="true">Pay</span>
             </span>
@@ -127,7 +132,7 @@ import { LanguageService } from '../../core/services/language.service';
 
         <!-- 3. تفاصيل الاتفاق Card -->
         <section class="figma-card">
-          <h3 class="card-section-title">تفاصيل الاتفاق</h3>
+          <h3 class="card-section-title">{{ lang.t('deal_detail_description') }}</h3>
           <p class="agreement-text-body">
             {{ d.description }}
           </p>
@@ -135,7 +140,7 @@ import { LanguageService } from '../../core/services/language.service';
 
         <!-- 4. عنوان الشحن Card -->
         <section class="figma-card">
-          <h3 class="card-section-title">عنوان الشحن</h3>
+          <h3 class="card-section-title">{{ lang.t('deal_detail_address') }}</h3>
           <p class="shipping-address-body">
             {{ d.shippingAddressText || lang.t('addresses_empty') }}
           </p>
@@ -144,22 +149,22 @@ import { LanguageService } from '../../core/services/language.service';
         <!-- Contextual Action Buttons if action is needed (Accept, Deliver, Release, Dispute, etc.) -->
         @if (d.availableActions.includes('accept')) {
           <button type="button" class="btn-action-coral" (click)="startAccept()" [disabled]="isProcessing()">
-            قبول المعاملة
+            {{ lang.t('home_deal_accept') }}
           </button>
         }
         @if (d.availableActions.includes('fund') && !showFakePay()) {
           <button type="button" class="btn-action-coral" (click)="fund()" [disabled]="isProcessing()">
-            دفع وحجز المبلغ في الضمان
+            {{ lang.t('home_deal_fund') }}
           </button>
         }
         @if (d.availableActions.includes('deliver')) {
           <button type="button" class="btn-action-coral" (click)="deliver()" [disabled]="isProcessing()">
-            تأكيد تسليم الطلب
+            {{ lang.t('home_deal_deliver') }}
           </button>
         }
         @if (d.availableActions.includes('release')) {
           <button type="button" class="btn-action-coral" (click)="release()" [disabled]="isProcessing()">
-            تأكيد استلام الطلب وتحرير المبلغ
+            {{ lang.t('home_deal_release') }}
           </button>
         }
         <!-- Design (deal details-buyer-accept): the buyer in Inspection gets
@@ -176,14 +181,32 @@ import { LanguageService } from '../../core/services/language.service';
         }
         @if (d.availableActions.includes('dispute')) {
           <a class="btn-action-outline" [routerLink]="['/deals', d.id, 'dispute']">
-            فتح نزاع
+            {{ lang.t('open_dispute_title') }}
+          </a>
+        }
+        @if (d.availableActions.includes('reject')) {
+          <button type="button" class="btn-action-outline" (click)="goToReject(d.id)">
+            {{ lang.t('deal_detail_reject') }}
+          </button>
+        }
+        <!-- Deal-failure entry (design «لم تستلم المنتج؟»): buyer only, while
+             the deal is in delivery or inspection. The /not-received page is
+             built separately; this link only routes to it. -->
+        @if (d.role === 'buyer' && (d.status === 'in_delivery' || d.status === 'inspection')) {
+          <a class="btn-action-outline" [routerLink]="['/deals', d.id, 'not-received']">
+            {{ lang.t('deal_not_received_title') }}
+          </a>
+        }
+        @if (d.status === 'released' || d.status === 'refunded') {
+          <a class="btn-action-outline" [routerLink]="['/support/contact']">
+            {{ lang.t('deal_detail_contact_support') }}
           </a>
         }
 
         <!-- 5. Bottom Solid Black Button: تحميل العقد الالكتروني -->
         @if (d.contractHash) {
           <button type="button" class="btn-figma-primary" (click)="downloadContract()">
-            تحميل العقد الالكتروني
+            {{ lang.t('deal_detail_download_contract') }}
           </button>
         }
 
@@ -199,35 +222,35 @@ import { LanguageService } from '../../core/services/language.service';
         <div class="contract-modal-backdrop" (click)="closeContractModal()">
           <div class="contract-modal-box" (click)="$event.stopPropagation()">
             <div class="contract-modal-header">
-              <h3 class="contract-modal-title">عقد المعاملة الإلكتروني المعتمد</h3>
-              <button type="button" class="close-modal-btn" (click)="closeContractModal()" aria-label="إغلاق">✕</button>
+              <h3 class="contract-modal-title">{{ lang.t('deal_detail_contract_title') }}</h3>
+              <button type="button" class="close-modal-btn" (click)="closeContractModal()" [attr.aria-label]="lang.t('deal_detail_contract_close')">✕</button>
             </div>
             <div class="contract-paper" id="printable-contract">
               <div class="contract-top-seal">
                 <span class="seal-brand">منصة اعْتَمِدْ (Etamid)</span>
-                <span class="seal-verified">✔ عقد موثق ومحمي برقم ضمان</span>
+                <span class="seal-verified">✔ {{ lang.t('deal_detail_contract_verified') }}</span>
               </div>
               <div class="contract-meta-grid">
-                <div><strong>رقم المعاملة:</strong> #{{ d.number }}</div>
-                <div><strong>التاريخ:</strong> {{ formattedOrderDate() }}</div>
-                <div><strong>البائع:</strong> {{ d.counterpartyName }}</div>
-                <div><strong>المبلغ:</strong> {{ (d.amount).toLocaleString() }} ريال سعودي</div>
+                <div><strong>{{ lang.t('deal_detail_number') }}:</strong> #{{ d.number }}</div>
+                <div><strong>{{ lang.t('deal_detail_created') }}:</strong> {{ formattedOrderDate() }}</div>
+                <div><strong>{{ lang.t('open_dispute_seller') }}:</strong> {{ d.counterpartyName }}</div>
+                <div><strong>{{ lang.t('deal_detail_amount') }}:</strong> {{ (d.amount).toLocaleString() }} {{ lang.t('home_sar') }}</div>
               </div>
               <div class="contract-clause">
-                <h4>شروط وضمانات المعاملة:</h4>
+                <h4>{{ lang.t('deal_detail_contract_terms') }}:</h4>
                 <p>{{ d.description }}</p>
                 <p class="escrow-clause-note">
-                  يتم حجز كامل المبلغ في حساب الضمان التابع لمنصة اعْتَمِدْ ولا يتم تحريره للبائع إلا بعد تأكيد استلام المشتري للمنتج ومعاينته والتأكد من مطابقته لكافة المواصفات والشروط المتفق عليها.
+                  {{ lang.t('deal_detail_contract_escrow_note') }}
                 </p>
               </div>
               <div class="contract-hash-box">
-                <small>رمز التوثيق الإلكتروني المشفر (SHA-256):</small>
+                <small>{{ lang.t('deal_detail_contract_hash_label') }}</small>
                 <code>{{ d.contractHash }}</code>
               </div>
             </div>
             <div class="contract-modal-actions">
               <button type="button" class="btn-action-outline" (click)="closeContractModal()">
-                إغلاق
+                {{ lang.t('deal_detail_contract_close') }}
               </button>
             </div>
           </div>
@@ -245,11 +268,11 @@ import { LanguageService } from '../../core/services/language.service';
     }
 
     .figma-screen {
-      max-width: 440px;
+      max-width: 720px;
       margin: 0 auto;
       min-height: 100vh;
       background-color: #f8f9fa;
-      padding: 1.25rem 1rem 3.5rem;
+      padding: 1.25rem 1rem 5rem;
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
@@ -702,6 +725,19 @@ import { LanguageService } from '../../core/services/language.service';
       text-align: center;
     }
 
+    /* Confirmation banner after accepting a deal (?accepted=1). */
+    .accepted-banner {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      color: #166534;
+      border-radius: 12px;
+      padding: 0.75rem 1rem;
+      font-weight: 800;
+      font-size: 0.9rem;
+      text-align: center;
+      margin: 0;
+    }
+
     /* Loading & load-error states (no fake deal is ever shown) */
     .detail-loading {
       color: #6b7280;
@@ -742,7 +778,7 @@ import { LanguageService } from '../../core/services/language.service';
       background: #ffffff;
       border-radius: 20px;
       width: 100%;
-      max-width: 480px;
+      max-width: 720px;
       max-height: 90vh;
       overflow-y: auto;
       padding: 1.5rem;
@@ -875,6 +911,7 @@ export class DealDetailComponent {
 
   readonly showFakePay = signal(false);
   readonly showContractModal = signal(false);
+  readonly showAcceptedBanner = signal(false);
 
   readonly formattedOrderDate = computed(() => {
     const raw = this.deal()?.createdAt;
@@ -896,6 +933,7 @@ export class DealDetailComponent {
   });
 
   constructor() {
+    this.showAcceptedBanner.set(this.route.snapshot.queryParamMap.get('accepted') === '1');
     this.load();
   }
 
@@ -944,10 +982,14 @@ export class DealDetailComponent {
 
   openWhatsApp(): void {
     const d = this.deal();
-    if (!d) return;
-    const phone = '+966501234567';
+    const phone = d?.counterpartyWhatsapp?.replace(/^\+/, '').trim();
+    if (!d || !phone) return;
     const text = encodeURIComponent(`مرحباً، بخصوص المعاملة رقم #${d.number} (${d.title}) على منصة اعْتَمِدْ.`);
     globalThis.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+  }
+
+  goToReject(id: number): void {
+    void this.router.navigate(['/home'], { queryParams: { tab: 'deals', dealsTab: 'new', rejectId: id } });
   }
 
   downloadContract(): void {
@@ -979,11 +1021,9 @@ export class DealDetailComponent {
           this.actionError.set('home_deal_action_error');
           return;
         }
-        // Funded: leave the detail page and land on the transactions list,
-        // where this deal now shows with its payment initiated (AwaitingFunding
-        // lives in the 'new' tab), so the user sees the deal clearly instead
-        // of staying on the same page with the fund button still visible.
-        void this.router.navigate(['/home'], { queryParams: { tab: 'deals' } });
+        // Funded: land on home with ?funded=1 so the fund success state
+        // can be shown there.
+        void this.router.navigate(['/home'], { queryParams: { funded: '1' } });
       },
       error: () => {
         this.isProcessing.set(false);
@@ -1028,7 +1068,7 @@ export class DealDetailComponent {
         // Released: leave the detail page and land on the transactions list,
         // on the completed tab where this deal now lives (same as releasing
         // from a Home card, which switches the tab to 'completed').
-        void this.router.navigate(['/home'], { queryParams: { tab: 'deals', dealsTab: 'completed' } });
+        void this.router.navigate(['/home'], { queryParams: { tab: 'deals', dealsTab: 'completed', rateId: d.id } });
       },
       error: () => {
         this.isProcessing.set(false);

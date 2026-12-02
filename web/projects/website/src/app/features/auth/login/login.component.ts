@@ -93,7 +93,7 @@ import { LanguageService } from '../../../core/services/language.service';
         </form>
 
         <div class="signup-footer">
-          <p>{{ lang.t('login_no_account') }} <a routerLink="/auth/register-individual">{{ lang.t('login_register_now') }}</a></p>
+          <p>{{ lang.t('login_no_account') }} <a routerLink="/auth/welcome">{{ lang.t('login_register_now') }}</a></p>
         </div>
         </section>
         <aside class="auth-brand-panel">
@@ -363,7 +363,7 @@ export class LoginComponent {
           const msg = errs.map((e: any) => e.message || e.code).join(' • ');
           this.errorMessage.set(msg);
         } else {
-          this.errorMessage.set(err.error?.message || 'بيانات الدخول غير صحيحة، يرجى المحاولة مرة أخرى.');
+          this.errorMessage.set(err.error?.message || this.lang.t('login_invalid_credentials'));
         }
       },
     });

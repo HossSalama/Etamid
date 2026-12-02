@@ -77,15 +77,14 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                 <span class="info-val" dir="ltr">{{ d.counterpartyPhone }}</span>
               </div>
             }
-            <div class="info-data-row">
-              <span class="info-label">{{ lang.t('company_status_' + d.status) }}:</span>
+            <div class="info-data-row info-status-row">
               <span class="badge" [class]="dealStatusBadge(d.status)">{{ lang.t('company_status_' + d.status) }}</span>
             </div>
           </section>
 
           <!-- 3. Installments Schedule Card (real backend installments) -->
           <section class="figma-card">
-            <h3 class="card-section-title">{{ lang.t('company_installments') }}</h3>
+            <h3 class="card-section-title">{{ lang.t('company_step_schedule') }}</h3>
             <div class="installments-table">
               @for (inst of d.installments; track inst.id) {
                 <div class="installment-block">
@@ -175,6 +174,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
           @if (d.approvalSendDaysBefore !== null || d.approvalResponseDays !== null || d.approvalNotes) {
             <section class="figma-card">
               <h3 class="card-section-title">{{ lang.t('company_approval_settings_title') }}</h3>
+              <p class="notes-hint">{{ lang.t('company_approval_hint') }}</p>
               @if (d.approvalSendDaysBefore !== null) {
                 <div class="info-data-row">
                   <span class="info-label">{{ lang.t('company_approval_send_q') }}:</span>
@@ -343,7 +343,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
     }
 
     .figma-content {
-      width: min(540px, calc(100% - 1.5rem));
+      width: min(720px, calc(100% - 1.5rem));
       margin: 1.25rem auto 2.5rem;
       display: flex;
       flex-direction: column;
@@ -463,6 +463,25 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       align-items: center;
       gap: 0.5rem;
       font-size: 0.82rem;
+    }
+
+    /* Below 400px the 4-column grid squeezes: let the row wrap instead. */
+    @media (max-width: 400px) {
+      .installment-row {
+        display: flex;
+        flex-wrap: wrap;
+        row-gap: 0.35rem;
+      }
+      .inst-name {
+        flex: 1 1 100%;
+      }
+      .inst-status {
+        margin-inline-start: auto;
+      }
+    }
+
+    .info-status-row {
+      justify-content: flex-end;
     }
 
     .inst-cell {
@@ -604,6 +623,13 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       font-size: 0.9rem;
       outline: none;
       background: #fff;
+    }
+
+    .notes-hint {
+      font-size: 0.85rem;
+      color: #6b7280;
+      line-height: 1.7;
+      margin: 0 0 0.75rem;
     }
 
     .penalty-percentage {

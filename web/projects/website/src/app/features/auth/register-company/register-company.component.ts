@@ -54,6 +54,23 @@ import { LanguageService } from '../../../core/services/language.service';
             }
           </div>
 
+          <!-- Owner / Delegate Phone -->
+          <div class="form-group">
+            <label for="ownerPhone">{{ lang.t('register_comp_owner_phone') }}</label>
+            <div class="input-wrapper">
+              <input
+                id="ownerPhone"
+                type="tel"
+                formControlName="ownerPhone"
+                placeholder="05XXXXXXXX"
+                dir="ltr"
+              />
+            </div>
+            @if (form.get('ownerPhone')?.touched && form.get('ownerPhone')?.invalid) {
+              <small class="error-text">{{ lang.t('register_comp_owner_phone_error') }}</small>
+            }
+          </div>
+
           <!-- Commercial Registration No -->
           <div class="form-group">
             <label for="commercialRegNo">{{ lang.t('register_comp_cr_label') }}</label>
@@ -83,23 +100,6 @@ import { LanguageService } from '../../../core/services/language.service';
                 dir="ltr"
               />
             </div>
-          </div>
-
-          <!-- Owner / Delegate Phone -->
-          <div class="form-group">
-            <label for="ownerPhone">{{ lang.t('register_comp_owner_phone') }}</label>
-            <div class="input-wrapper">
-              <input
-                id="ownerPhone"
-                type="tel"
-                formControlName="ownerPhone"
-                placeholder="05XXXXXXXX"
-                dir="ltr"
-              />
-            </div>
-            @if (form.get('ownerPhone')?.touched && form.get('ownerPhone')?.invalid) {
-              <small class="error-text">{{ lang.t('register_comp_owner_phone_error') }}</small>
-            }
           </div>
 
           <!-- Email -->
@@ -139,7 +139,7 @@ import { LanguageService } from '../../../core/services/language.service';
           <div class="terms-group">
             <label class="terms-label">
               <input type="checkbox" formControlName="acceptTerms" />
-              <span>{{ lang.t('register_terms_agree') }} <a routerLink="/terms" class="coral-link">{{ lang.t('register_comp_terms_label') }}</a> {{ lang.isAr() ? 'و' : 'and' }} <a routerLink="/privacy" class="coral-link">{{ lang.t('page_privacy_nav') }}</a></span>
+              <span>{{ lang.t('register_terms_agree') }} <a routerLink="/terms" class="coral-link">{{ lang.t('register_comp_terms_label') }}</a> {{ lang.t('register_terms_and') }} <a routerLink="/privacy" class="coral-link">{{ lang.t('page_privacy_nav') }}</a></span>
             </label>
             @if (form.get('acceptTerms')?.touched && form.get('acceptTerms')?.invalid) {
               <small class="error-text">{{ lang.t('register_terms_error') }}</small>
@@ -446,7 +446,7 @@ export class RegisterCompanyComponent {
           const msg = errs.map((e: any) => e.message || e.code).join(' • ');
           this.errorMessage.set(msg);
         } else {
-          this.errorMessage.set(err.error?.message || 'حدث خطأ أثناء تسجيل الشركة، يرجى التحقق من صحة البيانات.');
+          this.errorMessage.set(err.error?.message || this.lang.t('register_company_error'));
         }
       },
     });

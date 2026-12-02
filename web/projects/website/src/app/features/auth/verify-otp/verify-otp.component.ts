@@ -13,7 +13,7 @@ import { LanguageService } from '../../../core/services/language.service';
       <!-- Top Navigation -->
       <header class="top-nav">
         <a routerLink="/auth/welcome" class="back-btn" title="Back">
-          <span class="arrow">&gt;</span>
+          <span class="arrow">{{ lang.isAr() ? '›' : '‹' }}</span>
         </a>
         <div class="lang-selector" (click)="lang.toggleLanguage()" [title]="lang.otherLangLabel()">
           <span>{{ lang.langLabel() }}</span>
@@ -166,6 +166,17 @@ import { LanguageService } from '../../../core/services/language.service';
       text-align: center;
     }
 
+    /* Tablet gap (768–1099px): cap the action column so buttons don't
+       stretch full width. */
+    @media (min-width: 768px) and (max-width: 1099px) {
+      .content-body {
+        width: 100%;
+        max-width: 440px;
+        margin-inline: auto;
+        box-sizing: border-box;
+      }
+    }
+
     .logo-section {
       margin: 0.5rem 0 1.25rem;
 
@@ -254,7 +265,9 @@ import { LanguageService } from '../../../core/services/language.service';
       width: 100%;
 
       .otp-box {
-        width: 48px;
+        flex: 1;
+        max-width: 48px;
+        min-width: 0;
         height: 54px;
         border: 1.5px solid #d1d5db;
         border-radius: 12px;
@@ -459,7 +472,7 @@ export class VerifyOtpComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.isResending.set(false);
-        this.errorMessage.set(err.error?.message || 'فشل إرسال رمز التحقق. يرجى الانتظار والمحاولة لاحقاً.');
+        this.errorMessage.set(err.error?.message || this.lang.t('verify_resend_error'));
       },
     });
   }
@@ -471,7 +484,7 @@ export class VerifyOtpComponent implements OnInit, OnDestroy {
     const phoneVal = this.phone();
 
     if (!otpCode || !phoneVal) {
-      this.errorMessage.set('بيانات التحقق غير مكتملة.');
+      this.errorMessage.set(this.lang.t('verify_incomplete'));
       return;
     }
 

@@ -3,11 +3,9 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BottomNavComponent, NavTab } from '../../core/components/bottom-nav/bottom-nav.component';
 import { AuthService } from '../../core/services/auth.service';
-import { DealEdit, DealSummary, DealsService, BankAccount, CompanyDealSummary, CompanyDealsHome, LookupItem, UserAddress, Wallet, WalletTransaction, Withdrawal } from '../../core/services/deals.service';
+import { DealEdit, DealSummary, DealsService, CompanyDealSummary, CompanyDealsHome, LookupItem, UserAddress, Wallet } from '../../core/services/deals.service';
 import { LanguageService } from '../../core/services/language.service';
 import { NotificationsService } from '../../core/services/notifications.service';
-import { MyAddressesComponent } from '../profile/my-addresses.component';
-import { StoreEditorComponent } from '../profile/store-editor.component';
 
 export interface DealItem {
   id: string;
@@ -21,6 +19,11 @@ export interface DealItem {
   date: string;
   status: 'pending' | 'in_progress' | 'completed' | 'declined';
   statusText: string;
+  /** Countdown chip from the deal detail Badge (e.g. «متبقي 3 أيام»). The
+      list endpoint does not carry it, so it is filled in from the detail
+      call — see loadDealDetails(). Null when the deal has no badge. */
+  badgeText: string | null;
+  badgeColor: string | null;
   /** Raw API status: the display category hides 'disputed', but the card needs it to link to the dispute page. */
   rawStatus: string;
   availableActions: string[];
@@ -35,7 +38,7 @@ export interface DealItem {
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [RouterLink, ReactiveFormsModule, MyAddressesComponent, StoreEditorComponent, BottomNavComponent],
+  imports: [RouterLink, ReactiveFormsModule, BottomNavComponent],
   template: `
     @if (authService.isAuthenticated()) {
     <div class="app-screen home-screen">
@@ -54,6 +57,7 @@ export interface DealItem {
                   <span class="unverified-badge">{{ lang.t('home_nafath_unverified') }}</span>
                 }
               </div>
+              <p class="home-tagline">{{ lang.t(authService.currentUser()?.type === 'company' ? 'home_tagline_company' : 'home_tagline_individual') }}</p>
             } @else {
               <span class="welcome-text">{{ lang.t('home_welcome_back') }}</span>
               <h1 class="user-display-name">{{ lang.t('home_guest_title') }}</h1>
@@ -63,7 +67,7 @@ export interface DealItem {
 
           <div class="header-actions">
             @if (authService.isAuthenticated()) {
-              <button class="icon-btn" title="الإشعارات" (click)="openNotifications()">
+              <button class="icon-btn" [title]="lang.t('notif_title')" (click)="openNotifications()">
                 <span class="bell-icon">🔔</span>
                 @if (unreadNotifications()) {
                   <span class="unread-dot"></span>
@@ -72,7 +76,7 @@ export interface DealItem {
               <button (click)="lang.toggleLanguage()" class="icon-btn lang-btn" [title]="lang.otherLangLabel()">
                 <span class="lang-code-text">{{ lang.currentLang() === 'ar' ? 'EN' : 'ع' }}</span>
               </button>
-              <button (click)="logout()" class="icon-btn logout-btn" title="تسجيل الخروج">
+              <button (click)="logout()" class="icon-btn logout-btn" [title]="lang.t('profile_logout')">
                 <span>🚪</span>
               </button>
             } @else {
@@ -101,173 +105,12 @@ export interface DealItem {
 
       <!-- Main Body Content -->
       <main class="home-content-body" [class.guest-layout]="!authService.isAuthenticated()">
-        @if (activeNav() === 'profile' && authService.isAuthenticated()) {
-          <section class="profile-section">
-            <div class="section-title-row">
-              <h2 class="section-title">{{ lang.t('profile_title') }}</h2>
-              <button
-                type="button"
-                class="btn btn-outline-coral profile-edit-toggle"
-                [disabled]="isSavingProfile()"
-                (click)="isEditingProfile() ? cancelProfileEdit() : startProfileEdit()"
-              >
-                {{ isEditingProfile() ? lang.t('profile_cancel') : lang.t('profile_edit') }}
-              </button>
-            </div>
-
-            <div class="profile-card">
-              <div class="profile-photo-block">
-                <div class="profile-avatar-large">
-                  @if (profilePhotoUrl()) {
-                    <img [src]="profilePhotoUrl()" [alt]="lang.t('profile_photo')" />
-                  } @else {
-                    <span>{{ authService.currentUser()?.name?.charAt(0) || '👤' }}</span>
-                  }
-                </div>
-                <div class="profile-photo-actions">
-                  <h3>{{ lang.t('profile_photo') }}</h3>
-                  <p>{{ lang.t('profile_photo_hint') }}</p>
-                  <input
-                    #avatarInput
-                    class="visually-hidden"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    (change)="onAvatarSelected($event)"
-                  />
-                  <div class="profile-button-row">
-                    <button type="button" class="btn btn-outline-coral" (click)="avatarInput.click()">
-                      {{ lang.t('profile_change_photo') }}
-                    </button>
-                    @if (selectedAvatar()) {
-                      <button
-                        type="button"
-                        class="btn btn-black"
-                        [disabled]="isUploadingAvatar()"
-                        (click)="saveAvatar()"
-                      >
-                        {{ isUploadingAvatar() ? lang.t('profile_uploading') : lang.t('profile_save_photo') }}
-                      </button>
-                    }
-                  </div>
-                  @if (avatarError()) {
-                    <p class="profile-message profile-error" role="alert">{{ lang.t(avatarError()!) }}</p>
-                  }
-                  @if (avatarSaved()) {
-                    <p class="profile-message profile-success" role="status">{{ lang.t('profile_upload_success') }}</p>
-                  }
-                </div>
-              </div>
-
-              @if (isEditingProfile()) {
-                <form class="profile-edit-form" [formGroup]="profileForm" (ngSubmit)="saveProfile()" novalidate>
-                  <div class="profile-form-field">
-                    <label for="profile-name">{{ lang.t('profile_name') }}</label>
-                    <input
-                      id="profile-name"
-                      type="text"
-                      formControlName="name"
-                      autocomplete="name"
-                      maxlength="150"
-                      [attr.aria-invalid]="profileForm.controls.name.invalid && profileForm.controls.name.touched"
-                    />
-                    @if (profileForm.controls.name.touched && profileForm.controls.name.hasError('required')) {
-                      <small class="profile-field-error">{{ lang.t('profile_name_required') }}</small>
-                    } @else if (profileForm.controls.name.touched && profileForm.controls.name.hasError('maxlength')) {
-                      <small class="profile-field-error">{{ lang.t('profile_name_max') }}</small>
-                    }
-                  </div>
-
-                  <div class="profile-form-field">
-                    <label for="profile-email">{{ lang.t('profile_email') }}</label>
-                    <input
-                      id="profile-email"
-                      type="email"
-                      formControlName="email"
-                      autocomplete="email"
-                      inputmode="email"
-                      dir="ltr"
-                      maxlength="254"
-                      [attr.aria-invalid]="profileForm.controls.email.invalid && profileForm.controls.email.touched"
-                    />
-                    @if (profileForm.controls.email.touched && profileForm.controls.email.invalid) {
-                      <small class="profile-field-error">{{ lang.t('profile_email_invalid') }}</small>
-                    }
-                  </div>
-
-                  <div class="profile-detail-row profile-phone-locked">
-                    <span>{{ lang.t('profile_phone') }}</span>
-                    <div class="profile-phone-value">
-                      <strong dir="ltr">{{ authService.currentUser()?.phone }}</strong>
-                      <small>{{ lang.t('profile_phone_locked_hint') }}</small>
-                    </div>
-                  </div>
-
-                  @if (profileError()) {
-                    <p class="profile-message profile-error" role="alert">{{ lang.t(profileError()!) }}</p>
-                  }
-
-                  <div class="profile-button-row">
-                    <button type="submit" class="btn btn-black" [disabled]="isSavingProfile()">
-                      {{ isSavingProfile() ? lang.t('profile_saving') : lang.t('profile_save') }}
-                    </button>
-                    <button type="button" class="btn btn-outline-coral" [disabled]="isSavingProfile()" (click)="cancelProfileEdit()">
-                      {{ lang.t('profile_cancel') }}
-                    </button>
-                  </div>
-                </form>
-              } @else {
-                <div class="profile-details">
-                  @if (profileSaved()) {
-                    <p class="profile-message profile-success" role="status">{{ lang.t('profile_save_success') }}</p>
-                  }
-                  <div class="profile-detail-row">
-                    <span>{{ lang.t('profile_name') }}</span>
-                    <strong>{{ authService.currentUser()?.name }}</strong>
-                  </div>
-                  <div class="profile-detail-row profile-phone-locked">
-                    <span>{{ lang.t('profile_phone') }}</span>
-                    <div class="profile-phone-value">
-                      <strong dir="ltr">{{ authService.currentUser()?.phone }}</strong>
-                      <small>{{ lang.t('profile_phone_locked_hint') }}</small>
-                    </div>
-                  </div>
-                  <div class="profile-detail-row">
-                    <span>{{ lang.t('profile_email') }}</span>
-                    <strong dir="ltr">{{ authService.currentUser()?.email }}</strong>
-                  </div>
-                  <div class="profile-detail-row">
-                    <span>{{ lang.t('profile_code') }}</span>
-                    <strong dir="ltr">{{ authService.currentUser()?.code }}</strong>
-                  </div>
-                </div>
-              }
-            </div>
-            <app-my-addresses />
-            <app-store-editor />
-            <!-- Support: the registered Contact Us page (creates a ticket) -->
-            <a routerLink="/support/contact" class="support-card">
-              <div class="support-content">
-                <span class="support-icon">💬</span>
-                <div>
-                  <h4>{{ lang.t('home_need_help') }}</h4>
-                  <p>{{ lang.t('home_need_help_desc') }}</p>
-                </div>
-              </div>
-              <span class="support-chevron">&gt;</span>
-            </a>
-            <!-- Support Requests: the user's tickets + disputes (design screen) -->
-            <a routerLink="/support/requests" class="support-card">
-              <div class="support-content">
-                <span class="support-icon">📋</span>
-                <div>
-                  <h4>{{ lang.t('home_my_requests') }}</h4>
-                  <p>{{ lang.t('home_my_requests_desc') }}</p>
-                </div>
-              </div>
-              <span class="support-chevron">&gt;</span>
-            </a>
-          </section>
-        } @else {
+        @if (showFundedBanner()) {
+          <div class="funded-banner" role="status">
+            <span>✓ {{ lang.t('home_funded_banner') }}</span>
+            <button type="button" class="funded-banner-close" (click)="showFundedBanner.set(false)" aria-label="✕">✕</button>
+          </div>
+        }
         @if (!authService.isAuthenticated()) {
           <section class="guest-welcome-panel">
             <div class="guest-welcome-copy">
@@ -414,6 +257,7 @@ export interface DealItem {
             } @else {
               <span class="status-badge inactive-badge">{{ lang.t('home_wallet_inactive') }}</span>
             }
+            <a routerLink="/wallet" class="company-home-view-all">{{ lang.t('home_wallet_view') }}</a>
           </div>
 
           @if (authService.isAuthenticated() && wallet()?.activated) {
@@ -468,50 +312,6 @@ export interface DealItem {
             @if (withdrawSuccess()) {
               <p class="wallet-message wallet-message-success" role="alert">{{ lang.t('wallet_withdraw_requested') }}</p>
             }
-
-            <div class="wallet-history-block">
-              <h3>{{ lang.t('wallet_history') }}</h3>
-              @if (!walletTransactions().length) {
-                <p>{{ lang.t('wallet_history_empty') }}</p>
-              }
-              @for (tx of walletTransactions(); track tx.id) {
-                <div class="wallet-tx-row">
-                  <span>{{ lang.t('wallet_tx_' + tx.type) }}</span>
-                  <span [class]="tx.direction === 'credit' ? 'tx-credit' : 'tx-debit'">
-                    {{ tx.direction === 'credit' ? '+' : '−' }}{{ tx.amount }} {{ lang.t('home_sar') }}
-                  </span>
-                </div>
-              }
-              @if (walletTransactions().length < walletTransactionsTotal()) {
-                <button type="button" class="btn btn-outline-coral" (click)="loadMoreWalletTransactions()">
-                  {{ lang.t('store_load_more') }}
-                </button>
-              }
-            </div>
-
-            <div class="wallet-history-block">
-              <h3>{{ lang.t('wallet_withdrawals') }}</h3>
-              @if (!walletWithdrawals().length) {
-                <p>{{ lang.t('wallet_withdrawals_empty') }}</p>
-              }
-              @for (w of walletWithdrawals(); track w.id) {
-                <div class="wallet-tx-row">
-                  <span>{{ w.amount }} {{ lang.t('home_sar') }} · {{ w.ibanSnapshotMasked }}</span>
-                  <span>{{ lang.t('wallet_status_' + w.status) }}</span>
-                </div>
-                @if (w.bankReference) {
-                  <p class="wallet-tx-note">{{ lang.t('wallet_bank_reference') }}: {{ w.bankReference }}</p>
-                }
-                @if (w.rejectionReason) {
-                  <p class="wallet-tx-note">{{ w.rejectionReason }}</p>
-                }
-              }
-              @if (walletWithdrawals().length < walletWithdrawalsTotal()) {
-                <button type="button" class="btn btn-outline-coral" (click)="loadMoreWalletWithdrawals()">
-                  {{ lang.t('store_load_more') }}
-                </button>
-              }
-            </div>
           } @else if (authService.isAuthenticated() && wallet() === null) {
             <p>{{ lang.t('wallet_loading') }}</p>
           } @else if (authService.isAuthenticated()) {
@@ -556,74 +356,6 @@ export interface DealItem {
             </a>
           }
 
-          @if (authService.isAuthenticated()) {
-            <!-- Bank account: static — the user enters it once, it shows here -->
-            <div class="bank-account-block">
-              <div class="section-title-row">
-                <h3>{{ lang.t('bank_title') }}</h3>
-                @if (bankAccount() && !isEditingBankAccount()) {
-                  <button type="button" class="btn btn-outline-coral" (click)="startEditBankAccount()">
-                    {{ lang.t('bank_edit') }}
-                  </button>
-                }
-              </div>
-
-              @if (isLoadingBankAccount()) {
-                <p>{{ lang.t('wallet_loading') }}</p>
-              } @else if (bankAccount() && !isEditingBankAccount()) {
-                <div class="bank-account-view">
-                  <div class="bank-account-info">
-                    <p class="bank-name">{{ bankAccount()!.bankName }}</p>
-                    <p><span>{{ lang.t('bank_holder_label') }}:</span> {{ bankAccount()!.holderName }}</p>
-                    <p><span>{{ lang.t('bank_iban_label') }}:</span> <span dir="ltr">{{ bankAccount()!.ibanMasked }}</span></p>
-                  </div>
-                  @if (bankLogo()) {
-                    <img class="bank-logo" [src]="bankLogo()" [alt]="bankAccount()!.bankName" />
-                  }
-                </div>
-              } @else {
-                @if (!bankAccount()) {
-                  <p>{{ lang.t('bank_empty') }}</p>
-                }
-                <div class="withdraw-form">
-                  <label>
-                    <span>{{ lang.t('bank_holder_label') }}</span>
-                    <input type="text"
-                      [value]="bankHolderName()"
-                      (input)="bankHolderName.set($any($event.target).value)"
-                      [placeholder]="lang.t('bank_holder_placeholder')" />
-                  </label>
-                  <label>
-                    <span>{{ lang.t('bank_iban_label') }}</span>
-                    <input type="text" dir="ltr"
-                      [value]="bankIban()"
-                      (input)="bankIban.set($any($event.target).value)"
-                      [placeholder]="lang.t('bank_iban_placeholder')" />
-                  </label>
-                  @if (bankAccount()) {
-                    <p class="withdraw-dest">{{ lang.t('bank_iban_again_hint') }}</p>
-                  }
-                  @if (bankError()) {
-                    <p class="wallet-message wallet-message-error" role="alert">{{ lang.t(bankError()!) }}</p>
-                  }
-                  <div class="deal-actions-row">
-                    <button type="button" class="btn btn-black" (click)="submitBankAccount()" [disabled]="isSavingBankAccount()">
-                      {{ lang.t('bank_save') }}
-                    </button>
-                    @if (bankAccount()) {
-                      <button type="button" class="btn btn-outline-coral" (click)="cancelEditBankAccount()">
-                        {{ lang.t('bank_cancel') }}
-                      </button>
-                    }
-                  </div>
-                </div>
-              }
-
-              @if (bankSaved()) {
-                <p class="wallet-message wallet-message-success" role="alert">{{ lang.t('bank_saved') }}</p>
-              }
-            </div>
-          }
         </section>
 
         <!-- DEALS SECTION: individual deals only. A company user has no
@@ -714,6 +446,9 @@ export interface DealItem {
                     }
                     <div class="deal-date-row">
                       <span class="date-tag">📅 {{ deal.date }}</span>
+                      @if (deal.badgeText) {
+                        <span class="countdown-chip">⏳ {{ deal.badgeText }}</span>
+                      }
                       <span
                         class="status-tag"
                         [class.pending-tag]="deal.status === 'pending'"
@@ -739,19 +474,30 @@ export interface DealItem {
                   <!-- Direct button to View Deal Details -->
                   <div class="deal-actions-row">
                     <a [routerLink]="['/deals', deal.id]" class="btn btn-outline-coral btn-view-deal" style="text-decoration: none; text-align: center; font-weight: 800; width: 100%;">
-                      تفاصيل المعاملة ‹
+                      {{ lang.t('deal_detail_title') }} ‹
                     </a>
                   </div>
 
-                  @if (deal.availableActions.includes('accept')) {
-                    <div class="deal-actions-row">
-                      <a
-                        [routerLink]="['/deals', deal.id, 'accept']"
-                        class="btn btn-black btn-deal-accept"
-                        style="text-decoration: none; text-align: center; width: 100%; display: flex; align-items: center; justify-content: center;"
-                      >
-                        {{ lang.t('home_deal_accept') }}
-                      </a>
+                  @if (deal.availableActions.includes('accept') || deal.availableActions.includes('reject')) {
+                    <div class="deal-actions-row deal-accept-row">
+                      @if (deal.availableActions.includes('accept')) {
+                        <a
+                          [routerLink]="['/deals', deal.id, 'accept']"
+                          class="btn btn-black btn-deal-accept"
+                          style="text-decoration: none; text-align: center; display: flex; align-items: center; justify-content: center;"
+                        >
+                          {{ lang.t('home_deal_accept') }}
+                        </a>
+                      }
+                      @if (deal.availableActions.includes('reject')) {
+                        <button
+                          (click)="openRejectPanel(deal.id)"
+                          class="btn btn-outline-coral btn-deal-decline"
+                          [disabled]="isProcessingDeal() === deal.id"
+                        >
+                          {{ lang.t('home_deal_decline') }}
+                        </button>
+                      }
                     </div>
                   }
                   @if (deal.availableActions.includes('fund')) {
@@ -810,17 +556,6 @@ export interface DealItem {
                       @if (edit.newDescription !== null) {
                         <span>{{ edit.prevDescription }} → {{ edit.newDescription }}</span>
                       }
-                    </div>
-                  }
-                  @if (deal.availableActions.includes('reject')) {
-                    <div class="deal-actions-row">
-                      <button
-                        (click)="openRejectPanel(deal.id)"
-                        class="btn btn-outline-coral btn-deal-decline"
-                        [disabled]="isProcessingDeal() === deal.id"
-                      >
-                        {{ lang.t('home_deal_decline') }}
-                      </button>
                     </div>
                   }
                   @if (deal.availableActions.includes('cancel')) {
@@ -896,6 +631,17 @@ export interface DealItem {
                       </a>
                     </div>
                   }
+                  @if (deal.status === 'completed') {
+                    <div class="deal-actions-row">
+                      <a
+                        routerLink="/support/contact"
+                        class="btn btn-outline-coral btn-deal-decline"
+                        style="text-decoration: none; text-align: center; width: 100%; display: flex; align-items: center; justify-content: center;"
+                      >
+                        {{ lang.t('deal_detail_contact_support') }}
+                      </a>
+                    </div>
+                  }
                   @if (deal.availableActions.includes('rate')) {
                     <div class="deal-actions-row">
                       <button
@@ -926,20 +672,37 @@ export interface DealItem {
                   }
                   @if (activeRejectDealId() === deal.id) {
                     <div class="deal-inline-panel">
-                      <form [formGroup]="rejectForm" (ngSubmit)="submitReject(deal.id)">
-                        <label>{{ lang.t('home_deal_reject_reason') }}</label>
-                        <select formControlName="reasonId" class="modal-input">
-                          <option [ngValue]="null">{{ lang.t('home_deal_choose_reason') }}</option>
-                          @for (reason of rejectReasons(); track reason.id) {
-                            <option [ngValue]="reason.id">{{ reason.name }}</option>
-                          }
-                        </select>
-                        <input formControlName="note" class="modal-input" maxlength="200" [placeholder]="lang.t('home_deal_reject_note')" />
+                      @if (rejectDone()) {
+                        <p class="reject-done" role="status">✓ {{ lang.t('deal_rejected_done') }}</p>
                         <div class="deal-actions-row">
-                          <button type="submit" class="btn btn-black btn-deal-accept" [disabled]="isProcessingDeal() === deal.id">{{ lang.t('home_deal_decline') }}</button>
-                          <button type="button" class="btn btn-outline-coral btn-deal-decline" (click)="closePanels()">{{ lang.t('profile_cancel') }}</button>
+                          <button type="button" class="btn btn-black btn-deal-accept" (click)="closePanels()">{{ lang.t('back') }}</button>
                         </div>
-                      </form>
+                      } @else {
+                        <form [formGroup]="rejectForm" (ngSubmit)="submitReject(deal.id)">
+                          <h4 class="reject-heading">{{ lang.t('home_deal_reject_reason') }}</h4>
+                          <div class="reject-reasons" role="radiogroup" [attr.aria-label]="lang.t('home_deal_reject_reason')">
+                            @for (reason of uniqueRejectReasons(); track reason.id) {
+                              <label class="reject-reason">
+                                <input
+                                  type="radio"
+                                  [attr.name]="'rejectReason-' + deal.id"
+                                  [value]="reason.id"
+                                  [checked]="rejectForm.controls.reasonId.value === reason.id"
+                                  (change)="rejectForm.controls.reasonId.setValue(reason.id)"
+                                />
+                                <span>{{ reason.name }}</span>
+                              </label>
+                            }
+                          </div>
+                          <textarea formControlName="note" class="modal-input" rows="3" maxlength="200" [placeholder]="lang.t('home_deal_reject_note_placeholder')"></textarea>
+                          <span class="char-count">{{ rejectNoteLength() }}/200</span>
+                          <p class="field-hint">{{ lang.t('home_deal_reject_note') }}</p>
+                          <div class="deal-actions-row">
+                            <button type="submit" class="btn btn-black btn-deal-accept" [disabled]="isProcessingDeal() === deal.id">{{ lang.t('home_deal_decline') }}</button>
+                            <button type="button" class="btn btn-outline-coral btn-deal-decline" (click)="closePanels()">{{ lang.t('profile_cancel') }}</button>
+                          </div>
+                        </form>
+                      }
                     </div>
                   }
                   @if (activeEditDealId() === deal.id) {
@@ -994,7 +757,6 @@ export interface DealItem {
               }
             </div>
           </section>
-        }
         }
       </main>
 
@@ -1505,48 +1267,6 @@ export interface DealItem {
       }
     }
 
-    .wallet-history-block {
-      margin-top: 1.5rem;
-
-      h3 {
-        font-size: 1rem;
-        font-weight: 800;
-        color: #111827;
-        margin: 0 0 0.5rem;
-      }
-
-      p {
-        font-size: 0.85rem;
-        color: #6b7280;
-        margin: 0.25rem 0;
-      }
-
-      .wallet-tx-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 0.6rem 0;
-        border-bottom: 1px solid #f1f5f9;
-        font-size: 0.85rem;
-
-        .tx-credit {
-          color: #047857;
-          font-weight: 800;
-        }
-
-        .tx-debit {
-          color: #b91c1c;
-          font-weight: 800;
-        }
-      }
-
-      .wallet-tx-note {
-        font-size: 0.8rem;
-        color: #6b7280;
-        margin: 0 0 0.5rem;
-      }
-    }
-
     .inactive-wallet-card {
       display: flex;
       flex-direction: column;
@@ -1668,10 +1388,119 @@ export interface DealItem {
       }
     }
 
+    .home-tagline {
+      margin: 0.5rem 0 0;
+      font-size: 0.9rem;
+      line-height: 1.7;
+      opacity: 0.95;
+    }
+
+    .funded-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      border-radius: 14px;
+      padding: 0.85rem 1.1rem;
+      font-weight: 800;
+      font-size: 0.92rem;
+      margin-bottom: 1rem;
+    }
+
+    .funded-banner-close {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: #065f46;
+      font: inherit;
+      font-size: 0.85rem;
+      padding: 0.25rem 0.5rem;
+    }
+
+    .countdown-chip {
+      background: #fef3c7;
+      color: #92400e;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .deal-accept-row .btn-deal-accept,
+    .deal-accept-row .btn-deal-decline {
+      flex: 1;
+    }
+
+    .reject-heading {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 850;
+      color: #111827;
+    }
+
+    .reject-reasons {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .reject-reason {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 600;
+      color: #374151;
+    }
+
+    .reject-reason input {
+      accent-color: #eb5757;
+      width: 1.05rem;
+      height: 1.05rem;
+      flex-shrink: 0;
+    }
+
+    .char-count {
+      font-size: 0.75rem;
+      color: #9ca3af;
+      align-self: flex-start;
+    }
+
+    .deal-inline-panel .field-hint {
+      font-size: 0.8rem;
+      color: #6b7280;
+      margin: 0;
+      line-height: 1.6;
+    }
+
+    .reject-done {
+      margin: 0;
+      padding: 0.85rem 1rem;
+      border-radius: 12px;
+      background: #ecfdf5;
+      color: #065f46;
+      font-weight: 800;
+      line-height: 1.7;
+    }
+
     .deals-list {
       display: flex;
       flex-direction: column;
       gap: 1rem;
+    }
+
+    @media (min-width: 1024px) {
+      .deals-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
+      }
     }
 
     .deal-card {
@@ -1762,6 +1591,8 @@ export interface DealItem {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 0.5rem;
         margin-top: 0.5rem;
         font-size: 0.75rem;
 
@@ -1926,8 +1757,31 @@ export interface DealItem {
     }
     .company-home-stats {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      grid-template-columns: 1fr 1.35fr;
+      grid-template-rows: 1fr 1fr;
       gap: 1rem;
+    }
+    /* Design (home-company.png): the large total card sits at the
+       inline-end (left in RTL), the two small cards stack at the
+       inline-start (right in RTL). Column 1 is the inline-start side in
+       RTL, so the total card takes column 2 spanning both rows. */
+    .company-home-stat-total {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      justify-content: center;
+    }
+    .company-home-stat-total .company-home-stat-value {
+      font-size: 2rem;
+    }
+    @media (max-width: 560px) {
+      .company-home-stats {
+        grid-template-columns: 1fr;
+        grid-template-rows: none;
+      }
+      .company-home-stat-total {
+        grid-column: auto;
+        grid-row: auto;
+      }
     }
     .company-home-stat-card {
       background: #ffffff;
@@ -2044,7 +1898,7 @@ export interface DealItem {
       }
     }
     .company-card-date {
-      text-align: end;
+      text-align: start;
       color: #9ca3af;
       font-size: 0.8rem;
     }
@@ -2185,7 +2039,7 @@ export class HomeComponent {
   readonly lang = inject(LanguageService);
 
   readonly selectedTab = signal<'new' | 'in_progress' | 'completed' | 'declined'>('new');
-  readonly activeNav = signal<'home' | 'deals' | 'wallet' | 'profile'>('home');
+  readonly activeNav = signal<'home' | 'deals'>('home');
   readonly unreadNotifications = signal(false);
   readonly isLoadingDeals = signal(false);
   readonly isSubmittingWithdrawal = signal(false);
@@ -2203,6 +2057,30 @@ export class HomeComponent {
   readonly activeEditDealId = signal<string | null>(null);
   readonly rejectReasons = signal<LookupItem[]>([]);
   readonly editPanelError = signal<string | null>(null);
+  /** One-line confirmation after a funding redirect lands back on home (?funded=1). */
+  readonly showFundedBanner = signal(false);
+  /** Deal id from ?rejectId=… (deep link from deal detail): the reject panel
+      opens once the deals list has loaded. */
+  readonly pendingRejectId = signal<string | null>(null);
+  readonly pendingRateId = signal<string | null>(null);
+  /** True after a reject succeeds, so the panel shows «تم رفض المعاملة»
+      instead of closing silently. */
+  readonly rejectDone = signal(false);
+  /** True when the deals tab came from the URL (?tab=deals&dealsTab=…), so the
+      default-tab rule must not override it. */
+  private hasExplicitDealsTab = false;
+
+  /** Reject reasons with the design's duplicate removed (same name twice —
+      keep the first id). */
+  readonly uniqueRejectReasons = computed(() => {
+    const seen = new Set<string>();
+    return this.rejectReasons().filter((reason) => {
+      const name = reason.name.trim();
+      if (seen.has(name)) return false;
+      seen.add(name);
+      return true;
+    });
+  });
 
   readonly rejectForm = this.fb.group({
     reasonId: [null as number | null, Validators.required],
@@ -2226,45 +2104,18 @@ export class HomeComponent {
   readonly escrowHeldBalance = signal<number>(0);
   readonly wallet = signal<Wallet | null>(null);
   readonly companyHome = signal<CompanyDealsHome | null>(null);
-  readonly walletTransactions = signal<WalletTransaction[]>([]);
-  readonly walletTransactionsTotal = signal(0);
-  readonly walletWithdrawals = signal<Withdrawal[]>([]);
-  readonly walletWithdrawalsTotal = signal(0);
   readonly showWithdrawForm = signal(false);
   readonly withdrawAmount = signal<number | null>(null);
   readonly withdrawError = signal<string | null>(null);
   readonly withdrawSuccess = signal(false);
   readonly isActivatingWallet = signal(false);
-  readonly bankAccount = signal<BankAccount | null>(null);
-  readonly isLoadingBankAccount = signal(false);
-  readonly isEditingBankAccount = signal(false);
-  readonly bankHolderName = signal('');
-  readonly bankIban = signal('');
-  readonly isSavingBankAccount = signal(false);
-  readonly bankError = signal<string | null>(null);
-  readonly bankSaved = signal(false);
-  private walletTxPage = 1;
-  private walletWithdrawalPage = 1;
-
-  readonly selectedAvatar = signal<File | null>(null);
-  readonly avatarPreview = signal<string | null>(null);
-  readonly isUploadingAvatar = signal(false);
-  readonly avatarError = signal<string | null>(null);
-  readonly avatarSaved = signal(false);
-  readonly isEditingProfile = signal(false);
-  readonly isSavingProfile = signal(false);
-  readonly profileError = signal<string | null>(null);
-  readonly profileSaved = signal(false);
-  readonly profileForm = this.fb.nonNullable.group({
-    name: ['', [Validators.required, Validators.maxLength(150)]],
-    email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
-  });
 
   constructor() {
     this.route.queryParamMap.subscribe((params) => {
       const tab = params.get('tab');
       if (tab === 'profile') {
-        this.activeNav.set('profile');
+        // حسابي is its own page now — an old ?tab=profile link lands there.
+        void this.router.navigate(['/profile']);
       } else if (tab === 'wallet') {
         this.onNavWallet();
       } else if (tab === 'deals') {
@@ -2272,11 +2123,28 @@ export class HomeComponent {
         // after releasing from the deal detail page, so the released deal is visible).
         const dealsTab = params.get('dealsTab');
         if (dealsTab === 'new' || dealsTab === 'in_progress' || dealsTab === 'completed' || dealsTab === 'declined') {
+          this.hasExplicitDealsTab = true;
           this.selectedTab.set(dealsTab);
         }
         this.onNavDeals();
       } else if (tab === 'home') {
         this.onNavHome();
+      }
+      // One-line confirmation after a funding redirect lands back on home.
+      if (params.get('funded') === '1') this.showFundedBanner.set(true);
+      // Deep link from deal detail: open the reject panel for this deal
+      // once the deals list has loaded (see tryOpenRejectFromQuery()).
+      const rejectId = params.get('rejectId');
+      if (rejectId) {
+        this.pendingRejectId.set(rejectId);
+        this.tryOpenRejectFromQuery();
+      }
+      // Deep link from deal detail after a release: open the rate panel
+      // for this deal once the deals list has loaded (see tryOpenRateFromQuery()).
+      const rateId = params.get('rateId');
+      if (rateId) {
+        this.pendingRateId.set(rateId);
+        this.tryOpenRateFromQuery();
       }
     });
 
@@ -2286,7 +2154,6 @@ export class HomeComponent {
       // the deals section is hidden for them, so do not load it either.
       if (this.authService.currentUser()?.type !== 'company') this.loadDeals();
       this.loadWallet();
-      this.loadBankAccount();
       this.loadUnreadNotifications();
       this.loadCompanyHome();
       this.loadCompanyDeals();
@@ -2402,10 +2269,6 @@ export class HomeComponent {
       next: (response) => {
         if (!response.success || !response.data) return;
         this.applyWallet(response.data);
-        if (response.data.activated) {
-          this.loadWalletTransactions();
-          this.loadWalletWithdrawals();
-        }
       },
       error: () => {},
     });
@@ -2425,155 +2288,11 @@ export class HomeComponent {
         this.isActivatingWallet.set(false);
         if (!response.success || !response.data) return;
         this.applyWallet(response.data);
-        if (response.data.activated) {
-          this.loadWalletTransactions();
-          this.loadWalletWithdrawals();
-        }
       },
       error: () => {
         this.isActivatingWallet.set(false);
       },
     });
-  }
-
-  loadBankAccount(): void {
-    if (!this.authService.isAuthenticated()) return;
-    this.isLoadingBankAccount.set(true);
-    this.dealsApi.getMyBankAccount().subscribe({
-      next: (response) => {
-        this.isLoadingBankAccount.set(false);
-        if (!response.success) return;
-        this.bankAccount.set(response.data ?? null);
-      },
-      error: () => {
-        this.isLoadingBankAccount.set(false);
-      },
-    });
-  }
-
-  startEditBankAccount(): void {
-    this.bankHolderName.set(this.bankAccount()?.holderName ?? '');
-    this.bankIban.set('');
-    this.bankError.set(null);
-    this.bankSaved.set(false);
-    this.isEditingBankAccount.set(true);
-  }
-
-  cancelEditBankAccount(): void {
-    this.isEditingBankAccount.set(false);
-    this.bankError.set(null);
-  }
-
-  submitBankAccount(): void {
-    if (this.isSavingBankAccount()) return;
-    const holderName = this.bankHolderName().trim();
-    const iban = this.bankIban().replace(/[\s-]/g, '').toUpperCase();
-    if (!holderName || !iban) {
-      this.bankError.set('bank_error_required');
-      return;
-    }
-    if (!/^SA\d{22}$/.test(iban)) {
-      this.bankError.set('bank_error_invalid_iban');
-      return;
-    }
-    this.bankError.set(null);
-    this.bankSaved.set(false);
-    this.isSavingBankAccount.set(true);
-    this.dealsApi.saveBankAccount(holderName, iban).subscribe({
-      next: (response) => {
-        this.isSavingBankAccount.set(false);
-        if (!response.success || !response.data) {
-          this.bankError.set(this.bankErrorKey(response.errors?.[0]?.code));
-          return;
-        }
-        this.bankAccount.set(response.data);
-        this.bankSaved.set(true);
-        this.isEditingBankAccount.set(false);
-        this.bankIban.set('');
-        this.loadWallet();
-      },
-      error: () => {
-        this.isSavingBankAccount.set(false);
-        this.bankError.set('bank_error_generic');
-      },
-    });
-  }
-
-  private bankErrorKey(code: string | undefined): string {
-    switch (code) {
-      case 'INVALID_IBAN':
-        return 'bank_error_invalid_iban';
-      case 'UNSUPPORTED_BANK':
-        return 'bank_error_unsupported';
-      case 'IBAN_EXISTS':
-        return 'bank_error_exists';
-      default:
-        return 'bank_error_generic';
-    }
-  }
-
-  // Bank logos bundled with the website (public/assets/banks), keyed by the
-  // bank name the API returns (Arabic or English). The API's bankLogoUrl wins
-  // when the server has a logo file for the bank (Banks.LogoFileId).
-  private static readonly BANK_LOGOS: Record<string, string> = {
-    'مصرف الراجحي': '/assets/banks/80.webp',
-    'Al Rajhi Bank': '/assets/banks/80.webp',
-    'البنك الأهلي السعودي': '/assets/banks/10.png',
-    'Saudi National Bank': '/assets/banks/10.png',
-    'بنك الرياض': '/assets/banks/20.png',
-    'Riyad Bank': '/assets/banks/20.png',
-    'البنك السعودي الأول': '/assets/banks/45.png',
-    'Saudi Awwal Bank': '/assets/banks/45.png',
-    'البنك السعودي الفرنسي': '/assets/banks/55.webp',
-    'Banque Saudi Fransi': '/assets/banks/55.webp',
-    'بنك الجزيرة': '/assets/banks/60.jpg',
-    'Bank AlJazira': '/assets/banks/60.jpg',
-    'بنك الإنماء': '/assets/banks/05.png',
-    'Alinma Bank': '/assets/banks/05.png',
-    'بنك البلاد': '/assets/banks/15.png',
-    'Bank Albilad': '/assets/banks/15.png',
-    'البنك العربي الوطني': '/assets/banks/30.png',
-    'Arab National Bank': '/assets/banks/30.png',
-    'البنك السعودي للاستثمار': '/assets/banks/65.png',
-    'Saudi Investment Bank': '/assets/banks/65.png',
-  };
-
-  bankLogo(): string | null {
-    const account = this.bankAccount();
-    if (!account) return null;
-    return account.bankLogoUrl || HomeComponent.BANK_LOGOS[account.bankName] || null;
-  }
-
-  loadWalletTransactions(): void {
-    this.dealsApi.getWalletTransactions(this.walletTxPage).subscribe({
-      next: (response) => {
-        if (!response.success || !response.data) return;
-        this.walletTransactionsTotal.set(response.meta?.total ?? 0);
-        this.walletTransactions.update((list) => [...list, ...response.data]);
-      },
-      error: () => {},
-    });
-  }
-
-  loadMoreWalletTransactions(): void {
-    this.walletTxPage += 1;
-    this.loadWalletTransactions();
-  }
-
-  loadWalletWithdrawals(): void {
-    this.dealsApi.getMyWithdrawals(this.walletWithdrawalPage).subscribe({
-      next: (response) => {
-        if (!response.success || !response.data) return;
-        this.walletWithdrawalsTotal.set(response.meta?.total ?? 0);
-        this.walletWithdrawals.update((list) => [...list, ...response.data]);
-      },
-      error: () => {},
-    });
-  }
-
-  loadMoreWalletWithdrawals(): void {
-    this.walletWithdrawalPage += 1;
-    this.loadWalletWithdrawals();
   }
 
   submitWithdrawal(): void {
@@ -2596,8 +2315,6 @@ export class HomeComponent {
         this.withdrawSuccess.set(true);
         this.showWithdrawForm.set(false);
         this.withdrawAmount.set(null);
-        this.walletWithdrawals.update((list) => [response.data!, ...list]);
-        this.walletWithdrawalsTotal.update((total) => total + 1);
       },
       error: (err: unknown) => {
         this.isSubmittingWithdrawal.set(false);
@@ -2625,13 +2342,71 @@ export class HomeComponent {
           return;
         }
         this.deals.set(response.data.map((deal) => this.toDealItem(deal)));
+        // Default tab: in_progress when the user has active deals, else new
+        // — unless the tab came from the URL or the user already picked one.
+        if (!this.hasExplicitDealsTab && this.selectedTab() === 'new' && this.inProgressDealsCount() > 0) {
+          this.selectedTab.set('in_progress');
+        }
+        this.loadDealDetails();
         this.loadPendingEdits();
+        this.tryOpenRejectFromQuery();
+        this.tryOpenRateFromQuery();
       },
       error: () => {
         this.isLoadingDeals.set(false);
         this.dealLoadError.set(true);
       },
     });
+  }
+
+  private loadDealDetails(): void {
+    // The list endpoint carries neither the description nor the Badge
+    // countdown, so fetch the detail for each deal and patch them in —
+    // the same per-deal pattern loadPendingEdits() already uses.
+    for (const deal of this.deals()) {
+      this.dealsApi.getDealDetail(Number(deal.id)).subscribe({
+        next: (response) => {
+          if (!response.success || !response.data) return;
+          const detail = response.data;
+          this.deals.update((current) =>
+            current.map((d) =>
+              d.id === deal.id
+                ? { ...d, description: detail.description ?? '', badgeText: detail.badge?.text ?? null, badgeColor: detail.badge?.color ?? null }
+                : d,
+            ),
+          );
+        },
+        error: () => {},
+      });
+    }
+  }
+
+  /** Opens the reject panel for the ?rejectId=… deal when it is in the
+      loaded list and can be rejected; otherwise clears the pending id. */
+  private tryOpenRejectFromQuery(): void {
+    const pendingId = this.pendingRejectId();
+    if (!pendingId || !this.deals().length) return;
+    this.pendingRejectId.set(null);
+    const deal = this.deals().find((d) => d.id === pendingId);
+    if (!deal || !deal.availableActions.includes('reject')) return;
+    this.selectedTab.set('new');
+    this.openRejectPanel(pendingId);
+  }
+
+  /** Opens the rate panel for the ?rateId=… deal when it is in the
+      loaded list and can be rated; otherwise clears the pending id. */
+  private tryOpenRateFromQuery(): void {
+    const pendingId = this.pendingRateId();
+    if (!pendingId || !this.deals().length) return;
+    this.pendingRateId.set(null);
+    const deal = this.deals().find((d) => d.id === pendingId);
+    if (!deal || !deal.availableActions.includes('rate')) return;
+    this.selectedTab.set('completed');
+    this.openRatePanel(pendingId);
+  }
+
+  protected rejectNoteLength(): number {
+    return this.rejectForm.controls.note.value?.length ?? 0;
   }
 
   private loadPendingEdits(): void {
@@ -2659,11 +2434,15 @@ export class HomeComponent {
       counterpartyId: deal.counterpartyId !== null && deal.counterpartyId !== undefined ? String(deal.counterpartyId) : null,
       role: deal.role === 'seller' ? 'بائع' : 'مشتري',
       title: deal.title,
+      // The list DTO has no description — loadDealDetails() fills it in
+      // from the deal detail; '' until that call returns.
       description: '',
       amount: Number(deal.amount),
       date: new Date(deal.createdAt).toLocaleDateString(this.lang.isAr() ? 'ar-SA' : 'en-US'),
       status: this.displayCategory(deal.status),
       statusText: this.lang.t(`home_deal_status_${displayStatus}`),
+      badgeText: null,
+      badgeColor: null,
       rawStatus: deal.status,
       availableActions: deal.availableActions ?? [],
       pendingEdit: null,
@@ -2688,117 +2467,6 @@ export class HomeComponent {
       'disputed', 'released', 'rejected', 'cancelled', 'expired', 'refund_pending', 'refunded',
     ];
     return known.includes(status) ? status : 'unknown';
-  }
-
-  startProfileEdit(): void {
-    const user = this.authService.currentUser();
-    if (!user) return;
-
-    this.profileForm.reset({ name: user.name, email: user.email });
-    this.profileError.set(null);
-    this.profileSaved.set(false);
-    this.isEditingProfile.set(true);
-  }
-
-  cancelProfileEdit(): void {
-    if (this.isSavingProfile()) return;
-    this.isEditingProfile.set(false);
-    this.profileError.set(null);
-    this.profileForm.reset();
-  }
-
-  saveProfile(): void {
-    if (this.isSavingProfile()) return;
-    if (this.profileForm.invalid) {
-      this.profileForm.markAllAsTouched();
-      return;
-    }
-
-    const values = this.profileForm.getRawValue();
-    this.isSavingProfile.set(true);
-    this.profileError.set(null);
-    this.profileSaved.set(false);
-    this.authService.updateProfile({ username: values.name.trim(), email: values.email.trim() }).subscribe({
-      next: (response) => {
-        this.isSavingProfile.set(false);
-        if (!response.success) {
-          this.profileError.set(this.profileSaveErrorKey(response));
-          return;
-        }
-        this.isEditingProfile.set(false);
-        this.profileSaved.set(true);
-      },
-      error: (error: unknown) => {
-        this.isSavingProfile.set(false);
-        this.profileError.set(this.profileSaveErrorKey(error));
-      },
-    });
-  }
-
-  private profileSaveErrorKey(error: unknown): string {
-    if (typeof error === 'object' && error !== null) {
-      const envelope = error as {
-        errors?: { code?: string }[];
-        error?: { errors?: { code?: string }[] };
-      };
-      const errors = envelope.error?.errors ?? envelope.errors ?? [];
-      if (errors.some((item) => item.code === 'EMAIL_EXISTS')) return 'profile_email_exists';
-    }
-    return 'profile_save_error';
-  }
-
-  profilePhotoUrl(): string | null {
-    return this.avatarPreview() || this.authService.currentUser()?.avatarUrl || null;
-  }
-
-  onAvatarSelected(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-
-    this.avatarError.set(null);
-    this.avatarSaved.set(false);
-    if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) {
-      this.selectedAvatar.set(null);
-      this.avatarPreview.set(null);
-      this.avatarError.set('profile_invalid_photo');
-      return;
-    }
-
-    this.selectedAvatar.set(file);
-    const reader = new FileReader();
-    reader.onload = () => this.avatarPreview.set(typeof reader.result === 'string' ? reader.result : null);
-    reader.onerror = () => {
-      this.avatarPreview.set(null);
-      this.avatarError.set('profile_invalid_photo');
-    };
-    reader.readAsDataURL(file);
-  }
-
-  saveAvatar(): void {
-    const file = this.selectedAvatar();
-    if (!file || this.isUploadingAvatar()) return;
-
-    this.isUploadingAvatar.set(true);
-    this.avatarError.set(null);
-    this.avatarSaved.set(false);
-    this.authService.uploadAvatar(file).subscribe({
-      next: (response) => {
-        this.isUploadingAvatar.set(false);
-        if (!response.success || !response.data?.avatarUrl) {
-          this.avatarError.set('profile_upload_error');
-          return;
-        }
-        this.selectedAvatar.set(null);
-        this.avatarPreview.set(null);
-        this.avatarSaved.set(true);
-      },
-      error: () => {
-        this.isUploadingAvatar.set(false);
-        this.avatarError.set('profile_upload_error');
-      },
-    });
   }
 
   readonly currentTabDeals = computed(() => {
@@ -2966,14 +2634,20 @@ export class HomeComponent {
   }
 
   closePanels(): void {
+    // A panel closed after a successful reject refreshes the list, so the
+    // rejected deal leaves the new tab and the confirmation was seen first.
+    const wasRejected = this.rejectDone();
     this.activeRejectDealId.set(null);
     this.activeRateDealId.set(null);
     this.activeEditDealId.set(null);
     this.editPanelError.set(null);
+    this.rejectDone.set(false);
+    if (wasRejected) this.loadDeals();
   }
 
   openRejectPanel(id: string): void {
     this.closePanels();
+    this.rejectDone.set(false);
     this.rejectForm.reset({ reasonId: null, note: '' });
     this.activeRejectDealId.set(id);
     if (!this.rejectReasons().length) {
@@ -3000,8 +2674,9 @@ export class HomeComponent {
           this.dealActionError.set('home_deal_action_error');
           return;
         }
-        this.closePanels();
-        this.loadDeals();
+        // Keep the panel open on «تم رفض المعاملة» — the list refreshes
+        // only when the panel is closed (see closePanels()).
+        this.rejectDone.set(true);
       },
       error: () => {
         this.isProcessingDeal.set(null);
@@ -3163,21 +2838,12 @@ export class HomeComponent {
     this.router.navigate(['/auth/welcome']);
   }
 
-  /**
-   * Bottom navigation: Home scrolls to the top, Deals and Wallet switch
-   * back to the main view (from Profile) and scroll to their sections.
-   * Previously these buttons only changed the highlight, with no navigation.
-   */
+  /** Bottom navigation: Home scrolls to the top, Deals scrolls to its section. */
   onNavChange(tab: NavTab): void {
     if (tab === 'home') {
       this.onNavHome();
     } else if (tab === 'deals') {
       this.onNavDeals();
-    } else if (tab === 'wallet') {
-      this.onNavWallet();
-    } else if (tab === 'profile') {
-      this.activeNav.set('profile');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }
 

@@ -1,6 +1,7 @@
 import { Location } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
@@ -52,11 +53,11 @@ interface RequestItem {
 @Component({
   selector: 'app-support-requests',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, BottomNavComponent],
   template: `
     <div class="figma-screen" [attr.dir]="lang.isAr() ? 'rtl' : 'ltr'">
       <header class="figma-top-bar">
-        <button type="button" class="figma-back-btn" (click)="goBack()" [attr.aria-label]="lang.t('back')">
+        <button type="button" class="figma-back-btn" (click)="headerBack()" [attr.aria-label]="lang.t('back')">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M15 18l-6-6 6-6" />
           </svg>
@@ -67,7 +68,7 @@ interface RequestItem {
 
       @if (selectedTicket(); as ticket) {
         <!-- Ticket thread -->
-        <button type="button" class="back-link" (click)="backToList()">‹ {{ lang.t('back') }}</button>
+        <button type="button" class="back-link" (click)="backToList()">{{ lang.t('back') }} ‹</button>
 
         @if (detailLoading()) {
           <p class="page-note" role="status">{{ lang.t('support_requests_loading') }}</p>
@@ -201,6 +202,7 @@ interface RequestItem {
           </div>
         }
       }
+      <app-bottom-nav activeNav="profile" />
     </div>
   `,
   styles: [`
@@ -216,11 +218,24 @@ interface RequestItem {
       margin: 0 auto;
       min-height: 100vh;
       background-color: #f8f9fa;
-      padding: 1.25rem 1rem 3.5rem;
+      padding: 1.25rem 1rem 5rem;
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
       gap: 1rem;
+    }
+
+    @media (min-width: 768px) {
+      .figma-screen {
+        max-width: 960px;
+        padding-bottom: 7rem;
+      }
+
+      .requests-list {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.75rem;
+      }
     }
 
     .figma-top-bar {
@@ -564,22 +579,6 @@ interface RequestItem {
       justify-content: flex-end;
     }
 
-    .btn-outline {
-      padding: 0.85rem 1.25rem;
-      border: 1.5px solid #e5e7eb;
-      border-radius: 999px;
-      background: transparent;
-      color: #374151;
-      font: inherit;
-      font-weight: 800;
-      cursor: pointer;
-
-      &:disabled {
-        opacity: 0.55;
-        cursor: not-allowed;
-      }
-    }
-
     .closed-note {
       color: #5f6878;
       font-weight: 700;
@@ -749,6 +748,13 @@ export class SupportRequestsComponent {
 
   protected goBack(): void {
     this.location.back();
+  }
+
+  // On the ticket-detail view the header back returns to the list (same as
+  // the in-page «رجوع» link); anywhere else it leaves the page.
+  protected headerBack(): void {
+    if (this.selectedTicket()) this.backToList();
+    else this.goBack();
   }
 
   protected openTicket(id: number): void {

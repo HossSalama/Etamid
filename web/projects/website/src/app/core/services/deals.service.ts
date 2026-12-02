@@ -117,6 +117,7 @@ export interface DealDetail {
   role: string;
   counterpartyName: string;
   counterpartyCode: string;
+  counterpartyWhatsapp: string;
   durationValue: number;
   durationUnit: string;
   needShipping: boolean;
@@ -653,8 +654,12 @@ export class DealsService {
     return this.http.get<ApiResponse<BankAccount | null>>(`${this.baseUrl}/me/bank-account`);
   }
 
-  saveBankAccount(holderName: string, iban: string): Observable<ApiResponse<BankAccount | null>> {
-    return this.http.put<ApiResponse<BankAccount | null>>(`${this.baseUrl}/me/bank-account`, { holderName, iban });
+  saveBankAccount(holderName: string, iban: string, bankId?: number | null): Observable<ApiResponse<BankAccount | null>> {
+    return this.http.put<ApiResponse<BankAccount | null>>(`${this.baseUrl}/me/bank-account`, {
+      holderName,
+      iban,
+      bankId: bankId ?? null,
+    });
   }
 
   getWallet(): Observable<ApiResponse<Wallet>> {

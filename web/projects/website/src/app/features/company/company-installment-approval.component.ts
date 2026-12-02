@@ -55,8 +55,10 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
             <!-- Installment details card -->
             <section class="figma-card">
-              <h3 class="card-section-title">{{ lang.t('company_installment_details') }}</h3>
-              <div class="installment-label-pill">{{ inst.label || fallbackLabel() }}</div>
+              <div class="card-title-row">
+                <h3 class="card-section-title">{{ lang.t('company_installment_details') }}</h3>
+                <span class="installment-label-pill">{{ inst.label || fallbackLabel() }}</span>
+              </div>
               <div class="info-data-row">
                 <span class="info-label">{{ lang.t('company_installment_amount_label') }}:</span>
                 <span class="info-val price-val">
@@ -82,10 +84,13 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               }
             </section>
 
-            <!-- Notes card -->
+            <!-- Notes card: the hint always shows; creator notes below it when present. -->
             <section class="figma-card">
               <h3 class="card-section-title">{{ lang.t('company_approval_notes_title') }}</h3>
-              <p class="notes-text">{{ d.approvalNotes || lang.t('company_approval_hint') }}</p>
+              <p class="notes-text">{{ lang.t('company_approval_hint') }}</p>
+              @if (d.approvalNotes) {
+                <p class="notes-text notes-creator">{{ d.approvalNotes }}</p>
+              }
             </section>
 
             @if (error()) {
@@ -221,6 +226,28 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       font-weight: 850;
       color: #111827;
       margin: 0 0 1rem;
+    }
+    /* Title row: the installment pill sits next to the title, not below it. */
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
+    }
+    .card-title-row .card-section-title {
+      margin: 0;
+    }
+    .card-title-row .installment-label-pill {
+      margin-bottom: 0;
+    }
+    .notes-creator {
+      color: #374151;
+      font-weight: 700;
+      margin-top: 0.75rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #f1f5f9;
     }
     .installment-label-pill {
       display: inline-block;

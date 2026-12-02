@@ -52,7 +52,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
             </div>
             <div class="success-row">
               <span>{{ lang.t('company_success_installments_count') }}:</span>
-              <strong>{{ d.installments.length }} {{ lang.t('company_installments') }}</strong>
+              <strong>{{ d.installments.length }} {{ lang.t('company_installments_word') }}</strong>
             </div>
             <div class="success-row">
               <span>{{ lang.t('company_start_field') }}:</span>
@@ -76,7 +76,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       align-items: center;
       text-align: center;
       gap: 1rem;
-      max-width: 560px;
+      max-width: 720px;
       margin-inline: auto;
       padding-top: 2.5rem;
     }

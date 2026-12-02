@@ -1,6 +1,7 @@
 import { Location } from '@angular/common';
 import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { skip } from 'rxjs';
 import { LanguageService } from '../../core/services/language.service';
@@ -13,7 +14,7 @@ import { SupportService, TicketSubject } from '../../core/services/support.servi
 @Component({
   selector: 'app-contact-us',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, BottomNavComponent],
   template: `
     <div class="figma-screen" [attr.dir]="lang.isAr() ? 'rtl' : 'ltr'">
       <header class="figma-top-bar">
@@ -46,7 +47,9 @@ import { SupportService, TicketSubject } from '../../core/services/support.servi
           </a>
         </div>
       } @else {
+        <div class="contact-grid">
         @if (whatsapp()) {
+          <div class="contact-side">
           <section class="whatsapp-card">
             <p>{{ lang.t('support_contact_whatsapp_hint') }}</p>
             <button type="button" class="btn-whatsapp-wide" (click)="openWhatsApp()">
@@ -58,8 +61,10 @@ import { SupportService, TicketSubject } from '../../core/services/support.servi
           </section>
 
           <div class="divider" aria-hidden="true"><span></span>{{ lang.t('support_contact_or') }}<span></span></div>
+          </div>
         }
 
+        <div class="contact-main">
         @if (error()) {
           <p class="contact-error" role="alert">{{ error() }}</p>
         }
@@ -89,7 +94,10 @@ import { SupportService, TicketSubject } from '../../core/services/support.servi
             {{ sending() ? lang.t('support_contact_sending') : lang.t('support_contact_submit') }}
           </button>
         </form>
+        </div>
+        </div>
       }
+      <app-bottom-nav activeNav="profile" />
     </div>
   `,
   styles: [`
@@ -109,6 +117,29 @@ import { SupportService, TicketSubject } from '../../core/services/support.servi
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
+    }
+
+    .contact-grid {
+      display: grid;
+      gap: 1.5rem;
+    }
+
+    @media (min-width: 768px) {
+      .figma-screen {
+        max-width: 960px;
+        padding-bottom: 7rem;
+      }
+
+      .contact-grid {
+        grid-template-columns: 0.9fr 1.4fr;
+        gap: 2rem;
+        align-items: start;
+      }
+
+      .success-card {
+        max-width: 560px;
+        margin-inline: auto;
+      }
     }
 
     .figma-top-bar {

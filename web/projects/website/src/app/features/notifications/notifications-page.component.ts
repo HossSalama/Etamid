@@ -81,7 +81,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
         }
       </main>
 
-      <app-bottom-nav activeNav="home" />
+      <app-bottom-nav />
     </div>
   `,
   styles: [`

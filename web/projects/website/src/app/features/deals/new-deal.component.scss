@@ -483,6 +483,43 @@
   animation: spin 700ms linear infinite;
 }
 
+/* Counterparty lookup: inline icon button beside the input (design), not a
+   full-width button below it. */
+.lookup-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+
+  input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+  }
+}
+
+.lookup-icon-btn {
+  flex: 0 0 48px;
+  min-height: 48px;
+  border: 1px solid #e1e4e8;
+  border-radius: 12px;
+  background: #fff;
+  color: #a9353b;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .spinner-dark {
+    border-color: rgba(169, 53, 59, 0.3);
+    border-top-color: #a9353b;
+  }
+}
+
 .success-card {
   width: min(100%, 560px);
   margin: clamp(24px, 8vh, 75px) auto 0;

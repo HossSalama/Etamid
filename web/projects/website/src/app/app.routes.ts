@@ -154,6 +154,16 @@ export const routes: Routes = [
       ),
   },
   {
+    // Deal failure screen (deal failure.png): buyer did not receive the
+    // product — read-only deal card + link to Contact Us.
+    path: 'deals/:id/not-received',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/deals/deal-not-received.component').then(
+        (m) => m.DealNotReceivedComponent
+      ),
+  },
+  {
     path: 'deals/:id',
     loadComponent: () =>
       import('./features/deals/deal-detail.component').then(
@@ -179,6 +189,32 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/notifications/notifications-page.component').then(
         (m) => m.NotificationsPageComponent,
+      ),
+  },
+  {
+    // حسابي — the design's profile page (bank account moved here from
+    // the home sidebar; عناويني and بيانات المتجر removed).
+    path: 'profile',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/profile/profile-page.component').then(
+        (m) => m.ProfilePageComponent
+      ),
+  },
+  {
+    path: 'profile/edit',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/profile/edit-profile.component').then(
+        (m) => m.EditProfileComponent
+      ),
+  },
+  {
+    path: 'profile/bank-account',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/profile/edit-bank-account.component').then(
+        (m) => m.EditBankAccountComponent
       ),
   },
   {

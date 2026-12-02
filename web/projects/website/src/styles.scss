@@ -1015,7 +1015,10 @@ a {
 .marketing-steps p { color: #5f6878; line-height: 1.7; }
 .marketing-note { margin-top: 1.5rem; color: #5f6878; line-height: 1.8; }
 .marketing-faq details { padding: 1.25rem 1.5rem; border: 1px solid #e5e7eb; border-radius: 16px; margin-bottom: 0.75rem; }
-.marketing-faq summary { font-weight: 900; cursor: pointer; }
+.marketing-faq summary { font-weight: 900; cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+.marketing-faq summary::-webkit-details-marker { display: none; }
+.marketing-faq summary::after { content: '⌃'; color: #eb5757; font-weight: 900; }
+.marketing-faq details[open] summary::after { content: '⌄'; }
 .marketing-faq p { margin-top: 0.75rem; color: #5f6878; line-height: 1.8; }
 .faq-search { display: flex; align-items: center; gap: 0.75rem; max-width: 640px; margin: 0 auto 1.5rem; padding: 0.8rem 1.1rem; border: 1px solid #e5e7eb; border-radius: 999px; background: #fff; }
 .faq-search-icon { color: #eb5757; font-size: 1.4rem; line-height: 1; }

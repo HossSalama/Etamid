@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AuthService } from '../../core/services/auth.service';
 import { LanguageService } from '../../core/services/language.service';
 
 /**
@@ -29,21 +30,25 @@ import { LanguageService } from '../../core/services/language.service';
           <button class="marketing-language" type="button" (click)="lang.toggleLanguage()">
             {{ lang.langLabel() }} <span>⌄</span>
           </button>
-          <a routerLink="/auth/login" class="marketing-login">{{ lang.t('welcome_login') }}</a>
-          <a routerLink="/auth/welcome" class="marketing-nav-cta">{{ lang.t('landing_nav_register') }}</a>
+          @if (!auth.isAuthenticated()) {
+            <a routerLink="/auth/login" class="marketing-login">{{ lang.t('welcome_login') }}</a>
+            <a routerLink="/auth/welcome" class="marketing-nav-cta">{{ lang.t('landing_nav_register') }}</a>
+          }
         </div>
       </header>
 
       <main class="marketing-main">
         <ng-content></ng-content>
-        <section class="marketing-cta">
-          <div>
-            <span>{{ lang.t('landing_bottom_kicker') }}</span>
-            <h2>{{ lang.t('landing_bottom_title') }}</h2>
-            <p>{{ lang.t('landing_bottom_desc') }}</p>
-          </div>
-          <a routerLink="/auth/welcome">{{ lang.t('landing_primary_cta') }} <span aria-hidden="true">←</span></a>
-        </section>
+        @if (!auth.isAuthenticated()) {
+          <section class="marketing-cta">
+            <div>
+              <span>{{ lang.t('landing_bottom_kicker') }}</span>
+              <h2>{{ lang.t('landing_bottom_title') }}</h2>
+              <p>{{ lang.t('landing_bottom_desc') }}</p>
+            </div>
+            <a routerLink="/auth/welcome">{{ lang.t('landing_primary_cta') }} <span aria-hidden="true">←</span></a>
+          </section>
+        }
       </main>
 
       <footer class="marketing-footer">
@@ -59,11 +64,14 @@ import { LanguageService } from '../../core/services/language.service';
           <a routerLink="/privacy">{{ lang.t('page_privacy_nav') }}</a>
         </nav>
         <span>{{ lang.t('landing_footer_note') }}</span>
-        <a routerLink="/auth/login">{{ lang.t('welcome_login') }}</a>
+        @if (!auth.isAuthenticated()) {
+          <a routerLink="/auth/login">{{ lang.t('welcome_login') }}</a>
+        }
       </footer>
     </div>
   `,
 })
 export class MarketingShellComponent {
   protected readonly lang = inject(LanguageService);
+  protected readonly auth = inject(AuthService);
 }

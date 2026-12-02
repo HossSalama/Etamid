@@ -23,7 +23,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
   template: `
     <div class="app-screen company-page">
       <app-header
-        [title]="editId() ? lang.t('company_edit') : lang.t('company_new')"
+        [title]="editId() ? lang.t('company_edit') : lang.t('home_create_deal')"
         backUrl="/company-deals"
       />
 
@@ -71,6 +71,17 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               </div>
 
               <div class="wizard-field">
+                <label class="wizard-label">{{ lang.t('company_title_field') }}</label>
+                <input
+                  type="text"
+                  class="wizard-input"
+                  [value]="title()"
+                  (input)="title.set($any($event.target).value)"
+                  maxlength="150"
+                />
+              </div>
+
+              <div class="wizard-field">
                 <label class="wizard-label">{{ lang.t('company_phone_field') }}</label>
                 @if (editId()) {
                   <input type="text" class="wizard-input" [value]="counterparty()" readonly />
@@ -102,21 +113,11 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               </div>
 
               <div class="wizard-field">
-                <label class="wizard-label">{{ lang.t('company_title_field') }}</label>
-                <input
-                  type="text"
-                  class="wizard-input"
-                  [value]="title()"
-                  (input)="title.set($any($event.target).value)"
-                  maxlength="150"
-                />
-              </div>
-
-              <div class="wizard-field">
                 <label class="wizard-label">{{ lang.t('company_details_field') }}</label>
                 <textarea
                   class="wizard-textarea"
                   rows="3"
+                  [placeholder]="lang.t('company_details_placeholder')"
                   [value]="details()"
                   (input)="details.set($any($event.target).value)"
                   maxlength="200"
@@ -126,15 +127,18 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
               <div class="wizard-field">
                 <label class="wizard-label">{{ lang.t('company_total_field') }}</label>
-                <input
-                  type="number"
-                  class="wizard-input"
-                  dir="ltr"
-                  min="0"
-                  step="0.01"
-                  [value]="total()"
-                  (input)="total.set(+$any($event.target).value)"
-                />
+                <div class="wizard-input-suffix-wrap">
+                  <input
+                    type="number"
+                    class="wizard-input wizard-input-with-suffix"
+                    dir="ltr"
+                    min="0"
+                    step="0.01"
+                    [value]="total()"
+                    (input)="total.set(+$any($event.target).value)"
+                  />
+                  <span class="wizard-input-suffix" aria-hidden="true">ر.س</span>
+                </div>
               </div>
 
               <div class="wizard-field">
@@ -165,7 +169,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
             <!-- ============ STEP 2: schedule ============ -->
             @if (step() === 2) {
-              <h3 class="wizard-section-title">{{ lang.t('company_installments') }}</h3>
+              <h3 class="wizard-section-title">{{ lang.t('company_add_installments_button') }}</h3>
               <p class="wizard-hint">{{ lang.t('company_installments_hint') }}</p>
 
               <div class="wizard-total-card">
@@ -177,7 +181,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               <div class="wizard-installments-list">
                 <div class="wizard-installments-head">
                   <span>{{ lang.t('company_installments') }}</span>
-                  <button type="button" class="btn btn-sm btn-outline-coral" (click)="openAddModal()">+ {{ lang.t('company_installments') }}</button>
+                  <button type="button" class="btn btn-sm btn-outline-coral" (click)="openAddModal()">+ {{ lang.t('company_add_installments_button') }}</button>
                 </div>
                 @for (inst of installments(); track $index) {
                   <div class="wizard-inst-row">
@@ -208,7 +212,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               }
 
               <button type="button" class="btn btn-outline-coral btn-lg wizard-add-btn" (click)="openAddModal()">
-                + {{ lang.t('company_installment_add_new') }}
+                + {{ lang.t('company_add_installments_button') }}
               </button>
             }
 
@@ -517,6 +521,22 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       color: #9ca3af;
       text-align: end;
     }
+    .wizard-input-suffix-wrap {
+      position: relative;
+    }
+    .wizard-input-with-suffix {
+      padding-inline-end: 3.25rem;
+    }
+    .wizard-input-suffix {
+      position: absolute;
+      inset-inline-end: 0.95rem;
+      top: 50%;
+      transform: translateY(-50%);
+      color: #6b7280;
+      font-size: 0.9rem;
+      font-weight: 800;
+      pointer-events: none;
+    }
     .wizard-lookup-row {
       display: flex;
       gap: 0.5rem;
@@ -732,6 +752,8 @@ export class CompanyDealWizardComponent implements OnInit {
         error: () => this.isLoading.set(false),
       });
     } else {
+      // Create mode: grace defaults to 30 days (still editable on step 4).
+      this.penaltyGrace.set(30);
       const fromProduct = (history.state as {
         fromProduct?: { sellerCode: string; name: string; description: string | null; price: number };
       }).fromProduct;

@@ -42,19 +42,35 @@
           </div>
           <div class="field-grid">
             <div class="field full-width">
+              <label for="title">{{ lang.t('deal_item_title') }} <span class="required">*</span></label>
+              <input id="title" type="text" formControlName="title" [placeholder]="lang.t('deal_item_placeholder')" maxlength="150" />
+              @if (dealForm.controls.title.touched && dealForm.controls.title.invalid) {
+                <small class="field-error">{{ lang.t('deal_item_error') }}</small>
+              }
+            </div>
+            <div class="field full-width">
               <label for="buyerPhoneOrCode">{{ lang.t('deal_counterparty') }} <span class="required">*</span></label>
-              <input
-                id="buyerPhoneOrCode"
-                type="text"
-                formControlName="buyerPhoneOrCode"
-                [placeholder]="lang.t('deal_counterparty_placeholder')"
-                autocomplete="off"
-                maxlength="50"
-                (input)="buyerPreview.set(null); buyerLookupError.set(false)"
-              />
-              <button type="button" class="choice-button" [disabled]="isLookingUpBuyer() || !dealForm.controls.buyerPhoneOrCode.value?.trim()" (click)="lookupBuyer()">
-                {{ lang.t(isLookingUpBuyer() ? 'deal_lookup_checking' : 'deal_lookup_buyer') }}
-              </button>
+              <div class="lookup-row">
+                <input
+                  id="buyerPhoneOrCode"
+                  type="text"
+                  formControlName="buyerPhoneOrCode"
+                  [placeholder]="lang.t('deal_counterparty_placeholder')"
+                  autocomplete="off"
+                  maxlength="50"
+                  (input)="buyerPreview.set(null); buyerLookupError.set(false)"
+                />
+                <button type="button" class="lookup-icon-btn" [disabled]="isLookingUpBuyer() || !dealForm.controls.buyerPhoneOrCode.value?.trim()" (click)="lookupBuyer()" [attr.aria-label]="lang.t('deal_lookup_buyer')" [title]="lang.t('deal_lookup_buyer')">
+                  @if (isLookingUpBuyer()) {
+                    <span class="spinner spinner-dark" aria-hidden="true"></span>
+                  } @else {
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="7"></circle>
+                      <line x1="21" y1="21" x2="16.5" y2="16.5"></line>
+                    </svg>
+                  }
+                </button>
+              </div>
               @if (buyerPreview(); as buyer) {
                 <div class="seller-preview" role="status">
                   <strong>{{ buyer.name }}</strong>
@@ -83,13 +99,6 @@
             </div>
           </div>
           <div class="field-grid">
-            <div class="field full-width">
-              <label for="title">{{ lang.t('deal_item_title') }} <span class="required">*</span></label>
-              <input id="title" type="text" formControlName="title" [placeholder]="lang.t('deal_item_placeholder')" maxlength="150" />
-              @if (dealForm.controls.title.touched && dealForm.controls.title.invalid) {
-                <small class="field-error">{{ lang.t('deal_item_error') }}</small>
-              }
-            </div>
             <div class="field full-width">
               <label for="dealImage">{{ lang.t('deal_image_label') }}</label>
               <input id="dealImage" type="file" accept="image/jpeg,image/png,image/webp" (change)="onImageSelected($event)" />

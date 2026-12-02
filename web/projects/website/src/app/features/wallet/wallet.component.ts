@@ -18,7 +18,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
         </button>
-        <h1 class="figma-header-title">{{ lang.isAr() ? 'المحفظة' : 'Wallet' }}</h1>
+        <h1 class="figma-header-title">{{ lang.t('wallet_title') }}</h1>
         <div class="figma-top-spacer"></div>
       </header>
 
@@ -37,16 +37,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
         } @else if (wallet()?.activated) {
           <!-- Top Balance & Bank Account Card -->
           <section class="balance-card-grid">
-            <!-- Text Balance Column -->
-            <div class="balance-text-block">
-              <span class="balance-title-coral">{{ lang.isAr() ? 'رصيد المحفظة' : 'Wallet Balance' }}</span>
-              <div class="balance-number-large">
-                {{ displayBalance().toLocaleString('en-US') }}
-              </div>
-              <span class="balance-sub-label">{{ lang.isAr() ? 'ريال سعودي' : 'Saudi Riyal (SAR)' }}</span>
-              <span class="held-row">{{ lang.t('wallet_held') }}: {{ displayHeld().toLocaleString('en-US') }} {{ lang.isAr() ? 'ر.س' : 'SAR' }}</span>
-            </div>
-
             <!-- Real bank account card (no credit card exists in the system) -->
             @if (wallet()!.hasBankAccount && wallet()!.bankAccountMasked) {
               <div class="credit-card-item" aria-label="{{ lang.t('wallet_bank_account') }}">
@@ -87,6 +77,16 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                 </button>
               </div>
             }
+
+            <!-- Text Balance Column (second in DOM so the card sits first) -->
+            <div class="balance-text-block">
+              <span class="balance-title-coral">{{ lang.t('wallet_balance_title') }}</span>
+              <div class="balance-number-large">
+                {{ displayBalance().toLocaleString('en-US') }}
+              </div>
+              <span class="balance-sub-label">{{ lang.t('wallet_currency') }}</span>
+              <span class="held-row">{{ lang.t('wallet_held') }}: {{ displayHeld().toLocaleString('en-US') }} {{ lang.t('home_sar') }}</span>
+            </div>
           </section>
 
           <!-- Transaction History Section ("سجل التحويلات") -->
@@ -148,7 +148,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                 <div class="history-item-row">
                   <div class="history-item-start">
                     <div class="tx-details">
-                      <span class="tx-title">{{ w.amount.toLocaleString() }} {{ lang.isAr() ? 'ر.س' : 'SAR' }} · <span dir="ltr">{{ w.ibanSnapshotMasked }}</span></span>
+                      <span class="tx-title">{{ w.amount.toLocaleString() }} {{ lang.t('home_sar') }} · <span dir="ltr">{{ w.ibanSnapshotMasked }}</span></span>
                       <span class="tx-date">{{ formatDate(w.createdAt) }}</span>
                     </div>
                   </div>
@@ -232,7 +232,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
     /* Content */
     .wallet-content {
-      width: min(540px, calc(100% - 1.75rem));
+      width: min(880px, calc(100% - 1.75rem));
       margin: 1.5rem auto 2.5rem;
       display: flex;
       flex-direction: column;
@@ -593,7 +593,7 @@ export class WalletComponent implements OnInit {
   }
 
   protected goToBankAccount(): void {
-    void this.router.navigate(['/home']);
+    void this.router.navigate(['/profile/bank-account']);
   }
 
   private loadData(): void {

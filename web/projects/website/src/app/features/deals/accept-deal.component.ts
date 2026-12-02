@@ -19,7 +19,7 @@ import { AddressFormComponent } from '../../core/components/address-form/address
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
         </button>
-        <h1 class="figma-header-title">{{ lang.isAr() ? 'قبول المعاملة' : 'Accept Deal' }}</h1>
+        <h1 class="figma-header-title">{{ lang.t('home_deal_accept') }}</h1>
         <div class="figma-top-spacer"></div>
       </header>
 
@@ -57,6 +57,10 @@ import { AddressFormComponent } from '../../core/components/address-form/address
           </div>
           <dl class="summary-rows">
             <div class="summary-row">
+              <dt>{{ lang.t('deal_detail_created') }}</dt>
+              <dd>{{ formatCreatedDate() }}</dd>
+            </div>
+            <div class="summary-row">
               <dt>{{ lang.t('open_dispute_seller') }}</dt>
               <dd>{{ deal()!.counterpartyName }} @if (deal()!.counterpartyCode) { <span class="summary-code">({{ deal()!.counterpartyCode }})</span> }</dd>
             </div>
@@ -64,6 +68,12 @@ import { AddressFormComponent } from '../../core/components/address-form/address
               <dt>{{ lang.t('deal_detail_duration') }}</dt>
               <dd>{{ deal()!.durationValue }} {{ deal()!.durationUnit === 'hour' ? lang.t('deal_detail_unit_hour') : lang.t('deal_detail_unit_day') }}</dd>
             </div>
+            @if (deal()!.needShipping && shippingCompanyName()) {
+              <div class="summary-row">
+                <dt>{{ lang.t('deal_detail_shipping_company') }}</dt>
+                <dd>{{ shippingCompanyName() }}</dd>
+              </div>
+            }
             @if (deal()!.feeAmount !== null && deal()!.feeAmount !== undefined) {
               <div class="summary-row">
                 <dt>{{ lang.t('deal_detail_fee') }}</dt>
@@ -77,6 +87,15 @@ import { AddressFormComponent } from '../../core/components/address-form/address
               </div>
             }
           </dl>
+          @if (deal()!.counterpartyWhatsapp) {
+            <div class="summary-actions">
+              <button type="button" class="btn-whatsapp" (click)="openWhatsApp()" [attr.aria-label]="lang.t('support_contact_whatsapp_btn')">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.007c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86.174.086.275.072.376-.043.101-.116.433-.506.549-.68.116-.173.231-.145.39-.086.159.058 1.011.477 1.184.564.173.087.289.13.332.203.043.072.043.419-.101.824z"/>
+                </svg>
+              </button>
+            </div>
+          }
           @if (deal()!.description) {
             <p class="summary-desc">{{ deal()!.description }}</p>
           }
@@ -114,14 +133,14 @@ import { AddressFormComponent } from '../../core/components/address-form/address
             </div>
 
             <button type="button" class="btn-change-address" (click)="toggleAddressSelector()">
-              {{ lang.isAr() ? 'تغيير' : 'Change' }}
+              {{ lang.t('accept_deal_change') }}
             </button>
 
             @if (showAddressList()) {
               <div class="address-picker-dropdown">
                 <div class="picker-header">
-                  <span>{{ lang.isAr() ? 'اختر عنوان التوصيل' : 'Select Delivery Address' }}</span>
-                  <a routerLink="/addresses" class="manage-addr-link">{{ lang.isAr() ? '+ إدارة العناوين' : '+ Manage' }}</a>
+                  <span>{{ lang.t('accept_deal_select_address') }}</span>
+                  <a routerLink="/addresses" class="manage-addr-link">{{ lang.t('accept_deal_manage_addresses') }}</a>
                 </div>
                 @for (addr of addresses(); track addr.id) {
                   <button type="button" class="addr-select-item" [class.selected]="addr.id === selectedAddressId()" (click)="selectAddress(addr)">
@@ -156,7 +175,7 @@ import { AddressFormComponent } from '../../core/components/address-form/address
 
         <!-- 2. Payment Method Section ("طريقة الدفع") -->
         <section class="payment-methods-section">
-          <h2 class="payment-section-title">{{ lang.isAr() ? 'طريقة الدفع' : 'Payment Method' }}</h2>
+          <h2 class="payment-section-title">{{ lang.t('deal_detail_payment_method') }}</h2>
 
           <div class="payment-options-grid">
             <!-- 1. Apple Pay Button (Full width) -->
@@ -224,7 +243,15 @@ import { AddressFormComponent } from '../../core/components/address-form/address
             [disabled]="isProcessing()"
             (click)="confirmAccept()"
           >
-            {{ isProcessing() ? (lang.isAr() ? 'جاري الاعتماد...' : 'Processing...') : (lang.isAr() ? 'أعتمد' : 'Confirm') }}
+            {{ isProcessing() ? lang.t('accept_deal_processing') : lang.t('accept_deal_confirm') }}
+          </button>
+          <button
+            type="button"
+            class="btn-reject-outline"
+            [disabled]="isProcessing()"
+            (click)="goToReject()"
+          >
+            {{ lang.t('deal_detail_reject') }}
           </button>
         </div>
 
@@ -240,11 +267,11 @@ import { AddressFormComponent } from '../../core/components/address-form/address
   styles: [`
     .accept-deal-screen {
       width: 100%;
-      max-width: 440px;
+      max-width: 680px;
       margin: 0 auto;
       min-height: 100vh;
       background-color: #f8f9fa;
-      padding-bottom: 3rem;
+      padding-bottom: 5rem;
       position: relative;
       font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
     }
@@ -542,6 +569,56 @@ import { AddressFormComponent } from '../../core/components/address-form/address
     /* 3. Bottom Confirm Button */
     .bottom-action-container {
       margin-top: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .btn-reject-outline {
+      width: 100%;
+      height: 48px;
+      background: transparent;
+      color: #eb5757;
+      border: 1.5px solid #eb5757;
+      border-radius: 14px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+
+      &:hover:not(:disabled) {
+        background: #fee2e2;
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+
+    /* WhatsApp button beside the seller (counterparty number from the API). */
+    .summary-actions {
+      display: flex;
+      justify-content: flex-start;
+    }
+
+    .btn-whatsapp {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #25d366;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(37, 211, 102, 0.35);
+      transition: transform 0.15s ease;
+
+      &:hover {
+        transform: scale(1.08);
+      }
     }
 
     .btn-figma-confirm {
@@ -1025,6 +1102,40 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  /** Deal creation date for the «تاريخ الطلب» row. */
+  protected formatCreatedDate(): string {
+    const raw = this.deal()?.createdAt;
+    if (!raw) return '—';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString(this.lang.isAr() ? 'ar-EG-u-nu-latn' : 'en-GB', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  }
+
+  /** Shipping carrier name in the current language (empty when no shipment). */
+  protected shippingCompanyName(): string {
+    const d = this.deal();
+    if (!d) return '';
+    return this.lang.isAr()
+      ? (d.shippingCompanyNameAr ?? '')
+      : (d.shippingCompanyNameEn ?? d.shippingCompanyNameAr ?? '');
+  }
+
+  protected openWhatsApp(): void {
+    const d = this.deal();
+    const phone = d?.counterpartyWhatsapp?.replace(/^\+/, '').trim();
+    if (!d || !phone) return;
+    const text = encodeURIComponent(`مرحباً، بخصوص المعاملة رقم #${d.number} (${d.title}) على منصة اعْتَمِدْ.`);
+    globalThis.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+  }
+
+  protected goToReject(): void {
+    void this.router.navigate(['/home'], { queryParams: { tab: 'deals', dealsTab: 'new', rejectId: this.dealId } });
+  }
+
   protected currentAddressText(): string {
     const selected = this.addresses().find((a) => a.id === this.selectedAddressId());
     if (selected) return selected.fullText || `${selected.city}, ${selected.district || ''}`;
@@ -1099,7 +1210,9 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
           this.actionError.set('home_deal_action_error');
           return;
         }
-        void this.router.navigate(['/deals', this.dealId]);
+        // Accepted: back to the deal detail, which shows the confirmation
+        // banner for ?accepted=1.
+        void this.router.navigate(['/deals', this.dealId], { queryParams: { accepted: '1' } });
       },
       error: () => {
         this.isProcessing.set(false);
