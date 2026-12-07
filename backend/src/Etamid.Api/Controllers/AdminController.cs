@@ -31,4 +31,8 @@ public sealed partial class AdminController : BaseApiController
     [HttpPost("withdrawals/{id:long}/complete")]
     public async Task<IActionResult> CompleteWithdrawal(long id, CompleteWithdrawalCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { Id = id }, ct), "WALLET_WITHDRAWAL_COMPLETED");
+
+    [HttpGet("withdrawals/{id:long}/bank-account")]
+    public async Task<IActionResult> GetWithdrawalBankAccount(long id, CancellationToken ct)
+        => Respond(await Sender.Send(new GetWithdrawalBankAccountQuery(id), ct));
 }

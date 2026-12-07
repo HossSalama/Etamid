@@ -183,7 +183,8 @@ import { AddressFormComponent } from '../../core/components/address-form/address
               type="button"
               class="payment-option-card apple-pay-card"
               [class.active-payment]="selectedMethod() === 'apple_pay'"
-              (click)="selectedMethod.set('apple_pay')"
+              [disabled]="isProcessing() || walletChecking()"
+              (click)="onSelectMethod('apple_pay')"
             >
               <!-- Official Apple Pay SVG Mark -->
               <svg width="60" height="26" viewBox="0 0 60 26" fill="none">
@@ -204,7 +205,8 @@ import { AddressFormComponent } from '../../core/components/address-form/address
                 type="button"
                 class="payment-option-card"
                 [class.active-payment]="selectedMethod() === 'mada'"
-                (click)="selectedMethod.set('mada')"
+                [disabled]="isProcessing() || walletChecking()"
+                (click)="onSelectMethod('mada')"
               >
                 <!-- Official Mada Logo SVG -->
                 <svg width="68" height="24" viewBox="0 0 68 24" fill="none">
@@ -222,7 +224,8 @@ import { AddressFormComponent } from '../../core/components/address-form/address
                 type="button"
                 class="payment-option-card wallet-option-card"
                 [class.active-payment]="selectedMethod() === 'wallet'"
-                (click)="selectedMethod.set('wallet')"
+                [disabled]="isProcessing() || walletChecking()"
+                (click)="onSelectMethod('wallet')"
               >
                 <!-- Teal/Cyan Wallet SVG matching Figma Image 3 -->
                 <svg width="34" height="28" viewBox="0 0 34 28" fill="none">
@@ -233,6 +236,20 @@ import { AddressFormComponent } from '../../core/components/address-form/address
               </button>
             </div>
           </div>
+
+          <!-- Wallet without a bank account: the buyer adds one first.
+               Choosing the wallet never accepts by itself in this case. -->
+          @if (walletChecking()) {
+            <p class="wallet-status" role="status">{{ lang.t('accept_deal_wallet_checking') }}</p>
+          }
+          @if (walletMissing()) {
+            <div class="wallet-missing-card" role="alert">
+              <p>{{ lang.t('accept_deal_wallet_missing') }}</p>
+              <button type="button" class="btn-add-bank" (click)="goToAddBankAccount()">
+                {{ lang.t('accept_deal_add_bank_account') }}
+              </button>
+            </div>
+          }
         </section>
 
         <!-- 3. Bottom Black Action Button: "أعتمد" -->
@@ -240,7 +257,7 @@ import { AddressFormComponent } from '../../core/components/address-form/address
           <button
             type="button"
             class="btn-figma-confirm"
-            [disabled]="isProcessing()"
+            [disabled]="isProcessing() || walletChecking()"
             (click)="confirmAccept()"
           >
             {{ isProcessing() ? lang.t('accept_deal_processing') : lang.t('accept_deal_confirm') }}
@@ -659,6 +676,46 @@ import { AddressFormComponent } from '../../core/components/address-form/address
       text-align: center;
     }
 
+    /* Wallet: checking state + "no bank account" prompt card. */
+    .wallet-status {
+      margin: 0;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #6b7280;
+      text-align: center;
+    }
+
+    .wallet-missing-card {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-radius: 14px;
+      padding: 1rem 1.15rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .wallet-missing-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #92400e;
+      line-height: 1.7;
+    }
+
+    .btn-add-bank {
+      background: #eb5757;
+      color: #ffffff;
+      border: none;
+      border-radius: 12px;
+      padding: 0.7rem 1.25rem;
+      font-size: 0.95rem;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+      align-self: flex-start;
+    }
+
     /* 0. Deal summary card (new) */
     .deal-summary-card {
       background: #ffffff;
@@ -837,6 +894,10 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly selectedMethod = signal<'apple_pay' | 'mada' | 'wallet'>('apple_pay');
   protected readonly isProcessing = signal(false);
   protected readonly actionError = signal<string | null>(null);
+  /** Wallet was picked and the bank account is being checked right now. */
+  protected readonly walletChecking = signal(false);
+  /** Wallet was picked and the buyer has no bank account yet. */
+  protected readonly walletMissing = signal(false);
   /** Deal still loading from the API (summary, map and button wait for it). */
   protected readonly isLoadingDeal = signal(false);
   /** Set when the deal cannot be loaded — the page shows an error, not the deal screens. */
@@ -851,6 +912,8 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
   private acceptMarker: L.Marker | null = null;
   private acceptMapTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+  /** Came back from adding a bank account (?autoAccept=1): accept by itself once the deal loads. */
+  private autoAccept = false;
 
   // Same 6-decimal rounding as the address form (database decimal(9,6)).
   private static readonly coordScale = 1e6;
@@ -864,6 +927,10 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     this.dealId = Number(this.route.snapshot.paramMap.get('id'));
+    // Came back from adding a bank account (?autoAccept=1): the buyer
+    // already chose the wallet, so the wallet is the selected method.
+    this.autoAccept = this.route.snapshot.queryParamMap.get('autoAccept') === '1';
+    if (this.autoAccept) this.selectedMethod.set('wallet');
     this.loadDeal();
     this.loadAddresses();
   }
@@ -1163,6 +1230,12 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
           // has to be created after the deal arrives (ngAfterViewInit runs
           // while the loading card is still showing).
           this.openAcceptMap();
+          // Back from the bank-account page: accept by itself now that
+          // the account exists (or show the prompt again if it doesn't).
+          if (this.autoAccept) {
+            this.autoAccept = false;
+            this.completeAcceptWith('wallet');
+          }
         } else {
           // Backend answered but without a deal (e.g. not found / not yours):
           // error card, never a half-empty accept screen.
@@ -1189,7 +1262,75 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  /**
+   * Picking a payment method completes the acceptance — there is no need
+   * to press "أعتمد" afterwards. Apple Pay / Mada accept at once; the
+   * wallet first checks the bank account (see completeAcceptWith).
+   */
+  protected onSelectMethod(method: 'apple_pay' | 'mada' | 'wallet'): void {
+    if (this.isProcessing() || this.walletChecking()) return;
+    this.selectedMethod.set(method);
+    this.completeAcceptWith(method);
+  }
+
+  /**
+   * The "أعتمد" button stays as a fallback: it runs the same flow for the
+   * method that is currently selected (wallet included).
+   */
   protected confirmAccept(): void {
+    if (this.isProcessing() || this.walletChecking()) return;
+    const d = this.deal();
+    // No deal loaded (still loading, or the load failed): there is nothing
+    // to accept. The error card is the way back, not this button.
+    if (!d) {
+      this.actionError.set('deal_detail_load_error');
+      return;
+    }
+    this.completeAcceptWith(this.selectedMethod());
+  }
+
+  private completeAcceptWith(method: 'apple_pay' | 'mada' | 'wallet'): void {
+    if (this.isProcessing() || this.walletChecking()) return;
+    if (method !== 'wallet') {
+      this.doAccept();
+      return;
+    }
+    // Wallet: the payout needs a bank account. If one is linked, accept
+    // at once; if not, show the add-bank-account prompt instead of
+    // accepting with nowhere to send the money.
+    this.walletMissing.set(false);
+    this.walletChecking.set(true);
+    this.actionError.set(null);
+    this.dealsApi.getMyBankAccount().subscribe({
+      next: (res) => {
+        this.walletChecking.set(false);
+        if (res?.success && res.data) {
+          this.doAccept();
+        } else if (res?.success) {
+          this.walletMissing.set(true);
+        } else {
+          this.actionError.set('home_deal_action_error');
+        }
+      },
+      error: () => {
+        this.walletChecking.set(false);
+        this.actionError.set('home_deal_action_error');
+      },
+    });
+  }
+
+  /**
+   * Go to the bank-account page; after the account is saved it sends the
+   * buyer back here with ?autoAccept=1, and this page accepts the deal
+   * by itself (see ngOnInit / loadDeal).
+   */
+  protected goToAddBankAccount(): void {
+    void this.router.navigate(['/profile/bank-account'], {
+      queryParams: { returnTo: `/deals/${this.dealId}/accept?autoAccept=1` },
+    });
+  }
+
+  private doAccept(): void {
     if (this.isProcessing()) return;
     const d = this.deal();
     // No deal loaded (still loading, or the load failed): there is nothing

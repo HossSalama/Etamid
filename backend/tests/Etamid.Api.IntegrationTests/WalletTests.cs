@@ -27,6 +27,7 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     // needs its own (all pass the mod-97 check, bank code 80 = Al Rajhi).
     private const string IbanRajhi2 = "SA7380000000608010167520";
     private const string IbanRajhi3 = "SA6780000000608010167531";
+    private const string IbanRajhi4 = "SA7480000000608010167599";
     private static int _counter = 9000;
 
     private readonly HttpClient _anon = factory.CreateClient();
@@ -283,19 +284,25 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var replay = await Post(seller.Client, "/api/v1/me/wallet/withdrawals", new { amount = 400m, idempotencyKey = key });
         (await Data(replay)).GetProperty("id").GetInt64().Should().Be(withdrawalId);
 
+        // Approve-only flow: approving completes the withdrawal at once —
+        // no bank reference, no second step — and needs no complete permission.
         var operatorUser = await AdminTestKit.CreateAsync(factory,
-            "admin.withdrawals.view", "admin.withdrawals.approve", "admin.withdrawals.complete");
+            "admin.withdrawals.view", "admin.withdrawals.approve");
 
         var approve = await Post(operatorUser.Client, $"/api/v1/admin/withdrawals/{withdrawalId}/approve");
         approve.StatusCode.Should().Be(HttpStatusCode.OK, await approve.Content.ReadAsStringAsync());
-        (await Data(approve)).GetProperty("status").GetString().Should().Be("approved");
-
-        var complete = await Post(operatorUser.Client, $"/api/v1/admin/withdrawals/{withdrawalId}/complete",
-            new { bankReference = "TRF-123" });
-        complete.StatusCode.Should().Be(HttpStatusCode.OK, await complete.Content.ReadAsStringAsync());
-        var done = await Data(complete);
+        var done = await Data(approve);
         done.GetProperty("status").GetString().Should().Be("completed");
-        done.GetProperty("bankReference").GetString().Should().Be("TRF-123");
+        done.GetProperty("bankReference").GetString().Should().BeNull();
+        done.GetProperty("processedAt").GetString().Should().NotBeNull();
+        done.GetProperty("approvedAt").GetString().Should().NotBeNull();
+
+        // The old second step is gone: a completed withdrawal cannot be completed again.
+        var completer = await AdminTestKit.CreateAsync(factory,
+            "admin.withdrawals.view", "admin.withdrawals.approve", "admin.withdrawals.complete");
+        var complete = await Post(completer.Client, $"/api/v1/admin/withdrawals/{withdrawalId}/complete",
+            new { bankReference = "TRF-123" });
+        ErrorCode(await Json(complete)).Should().Be("WALLET_INVALID_STATE");
 
         var wallet = await Data(await seller.Client.GetAsync("/api/v1/me/wallet"));
         wallet.GetProperty("availableBalance").GetDecimal().Should().Be(550m);
@@ -360,6 +367,50 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var operatorUser = await AdminTestKit.CreateAsync(factory,
             "admin.withdrawals.view", "admin.withdrawals.approve", "admin.withdrawals.complete");
         var missing = await Post(operatorUser.Client, "/api/v1/admin/withdrawals/999999999/approve");
+        missing.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(missing)).Should().Be("WALLET_WITHDRAWAL_NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task Withdrawal_bank_account_returns_full_iban_to_operator()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        await ReleasedDeal(buyer, seller);
+        (await Post(seller.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var save = await seller.Client.PutAsJsonAsync("/api/v1/me/bank-account", new { holderName = "Wallet Seller", iban = IbanRajhi4 });
+        save.StatusCode.Should().Be(HttpStatusCode.OK, await save.Content.ReadAsStringAsync());
+        var request = await Post(seller.Client, "/api/v1/me/wallet/withdrawals", new { amount = 100m, idempotencyKey = Key() });
+        var withdrawalId = (await Data(request)).GetProperty("id").GetInt64();
+
+        // (a) An operator with the view permission gets the full IBAN —
+        // the one the manual transfer must go to — plus holder and bank.
+        var operatorUser = await AdminTestKit.CreateAsync(factory, "admin.withdrawals.view");
+        var got = await operatorUser.Client.GetAsync($"/api/v1/admin/withdrawals/{withdrawalId}/bank-account");
+        got.StatusCode.Should().Be(HttpStatusCode.OK, await got.Content.ReadAsStringAsync());
+        var data = await Data(got);
+        data.GetProperty("withdrawalId").GetInt64().Should().Be(withdrawalId);
+        data.GetProperty("iban").GetString().Should().Be(IbanRajhi4);
+        data.GetProperty("holderName").GetString().Should().Be("Wallet Seller");
+        data.GetProperty("bankName").GetString().Should().BeOneOf("مصرف الراجحي", "Al Rajhi Bank");
+        // The snapshot taken at request time travels along, so the operator
+        // can compare it with the account as it stands now.
+        data.GetProperty("ibanMasked").GetString().Should().EndWith("7599");
+
+        // (b) A caller without the view permission is refused — an app user,
+        // and an operator who holds approve but not view.
+        var stranger = await NewUser();
+        var denied = await stranger.Client.GetAsync($"/api/v1/admin/withdrawals/{withdrawalId}/bank-account");
+        denied.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(denied)).Should().Be("ADMIN_FORBIDDEN");
+
+        var noView = await AdminTestKit.CreateAsync(factory, "admin.withdrawals.approve");
+        var denied2 = await noView.Client.GetAsync($"/api/v1/admin/withdrawals/{withdrawalId}/bank-account");
+        denied2.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(denied2)).Should().Be("ADMIN_FORBIDDEN");
+
+        // (c) A nonexistent withdrawal id returns not-found.
+        var missing = await operatorUser.Client.GetAsync("/api/v1/admin/withdrawals/999999999/bank-account");
         missing.StatusCode.Should().Be(HttpStatusCode.OK);
         ErrorCode(await Json(missing)).Should().Be("WALLET_WITHDRAWAL_NOT_FOUND");
     }

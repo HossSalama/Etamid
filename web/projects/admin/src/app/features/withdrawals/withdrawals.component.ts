@@ -5,7 +5,7 @@ import { AdminApiService } from '../../core/services/admin-api.service';
 import { AdminAuthService } from '../../core/services/admin-auth.service';
 import { AdminLanguageService } from '../../core/services/admin-language.service';
 import { ApiMeta } from '../../core/models/api-response.model';
-import { Withdrawal } from '../../core/models/admin.models';
+import { Withdrawal, WithdrawalBankAccount } from '../../core/models/admin.models';
 
 @Component({
   selector: 'app-withdrawals',
@@ -25,14 +25,21 @@ export class WithdrawalsComponent implements OnInit {
   protected statusFilter = signal('');
   protected page         = signal(1);
 
-  protected activeModal  = signal<'approve' | 'reject' | 'complete' | null>(null);
+  protected activeModal  = signal<'approve' | 'reject' | null>(null);
   protected selectedItem = signal<Withdrawal | null>(null);
   protected modalInput   = signal('');
   protected modalLoading = signal(false);
   protected modalError   = signal('');
 
+  // Full bank account for one withdrawal: fetched only when the operator
+  // asks for it, never as part of the list. One expanded row at a time.
+  protected bankDetailsFor = signal<number | null>(null);
+  protected bankDetails    = signal<WithdrawalBankAccount | null>(null);
+  protected bankLoading    = signal(false);
+  protected bankError      = signal('');
+  protected ibanCopied     = signal(false);
+
   protected readonly canApprove  = this.auth.hasPermission('admin.withdrawals.approve');
-  protected readonly canComplete = this.auth.hasPermission('admin.withdrawals.complete');
   protected readonly canView     = this.auth.hasPermission('admin.withdrawals.view');
 
   ngOnInit(): void {
@@ -59,11 +66,57 @@ export class WithdrawalsComponent implements OnInit {
   protected applyFilter(): void { this.page.set(1); this.load(); }
   protected goPage(p: number): void { this.page.set(p); this.load(); }
 
-  protected openModal(type: 'approve' | 'reject' | 'complete', item: Withdrawal): void {
+  protected openModal(type: 'approve' | 'reject', item: Withdrawal): void {
     this.selectedItem.set(item);
     this.activeModal.set(type);
     this.modalInput.set('');
     this.modalError.set('');
+    // Approve-only flow: approval IS the payout, so the account the money
+    // goes to is shown in this modal before the operator confirms.
+    if (type === 'approve') this.loadBankDetails(item);
+  }
+
+  protected toggleBankDetails(item: Withdrawal): void {
+    if (this.bankDetailsFor() === item.id) {
+      this.bankDetailsFor.set(null);
+      this.bankDetails.set(null);
+      this.bankError.set('');
+      this.ibanCopied.set(false);
+      return;
+    }
+    this.loadBankDetails(item);
+  }
+
+  protected loadBankDetails(item: Withdrawal): void {
+    this.bankDetailsFor.set(item.id);
+    this.bankDetails.set(null);
+    this.bankError.set('');
+    this.ibanCopied.set(false);
+    this.bankLoading.set(true);
+    this.api.getWithdrawalBankAccount(item.id).subscribe({
+      next: (res) => {
+        this.bankLoading.set(false);
+        if (res.success && res.data) this.bankDetails.set(res.data);
+        else this.bankError.set(res.message ?? this.lang.t('wd_bank_error'));
+      },
+      error: (err: HttpErrorResponse) => {
+        this.bankLoading.set(false);
+        this.bankError.set(err.error?.message ?? this.lang.t('wd_bank_error'));
+      },
+    });
+  }
+
+  protected copyIban(): void {
+    const iban = this.bankDetails()?.iban;
+    const clipboard = navigator.clipboard;
+    if (!iban || !clipboard) return;
+    clipboard.writeText(iban).then(
+      () => {
+        this.ibanCopied.set(true);
+        setTimeout(() => this.ibanCopied.set(false), 2000);
+      },
+      () => this.ibanCopied.set(false),
+    );
   }
 
   protected closeModal(): void {
@@ -77,16 +130,16 @@ export class WithdrawalsComponent implements OnInit {
     const type = this.activeModal();
     const item = this.selectedItem();
     if (!type || !item || this.modalLoading()) return;
-    if ((type === 'reject' || type === 'complete') && !this.modalInput().trim()) {
+    if (type === 'reject' && !this.modalInput().trim()) {
       this.modalError.set(this.lang.t('error_generic')); return;
     }
     this.modalLoading.set(true);
     this.modalError.set('');
+    // Approve-only flow: approving completes the withdrawal at once —
+    // there is no complete step and no bank reference anymore.
     const obs = type === 'approve'
       ? this.api.approveWithdrawal(item.id)
-      : type === 'reject'
-        ? this.api.rejectWithdrawal(item.id, this.modalInput().trim())
-        : this.api.completeWithdrawal(item.id, this.modalInput().trim());
+      : this.api.rejectWithdrawal(item.id, this.modalInput().trim());
     obs.subscribe({
       next: (res) => {
         this.modalLoading.set(false);

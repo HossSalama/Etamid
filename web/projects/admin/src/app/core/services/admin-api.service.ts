@@ -17,6 +17,7 @@ import {
   SupportTicketSummary,
   UserCounts,
   Withdrawal,
+  WithdrawalBankAccount,
 } from '../models/admin.models';
 
 @Injectable({ providedIn: 'root' })
@@ -169,10 +170,10 @@ export class AdminApiService {
     });
   }
 
-  completeWithdrawal(id: number, bankReference: string): Observable<ApiResponse<Withdrawal>> {
-    return this.http.post<ApiResponse<Withdrawal>>(`/api/v1/admin/withdrawals/${id}/complete`, {
-      bankReference,
-    });
+  // Full bank account for one withdrawal — fetched only when the operator
+  // asks for it, never as part of the list.
+  getWithdrawalBankAccount(id: number): Observable<ApiResponse<WithdrawalBankAccount>> {
+    return this.http.get<ApiResponse<WithdrawalBankAccount>>(`/api/v1/admin/withdrawals/${id}/bank-account`);
   }
 
   // ── Penalties (operator — /api/v1/admin paths) ───────────────────────────────

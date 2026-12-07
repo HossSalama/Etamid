@@ -50,12 +50,10 @@
               <td><small>{{ formatDate(item.createdAt) }}</small></td>
               <td>
                 <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
+                  <button class="btn btn-sm btn-secondary" (click)="toggleBankDetails(item)">{{ lang.t('wd_bank_details') }}</button>
                   @if (item.status === 'pending' && canApprove) {
                     <button class="btn btn-sm btn-primary" (click)="openModal('approve', item)">{{ lang.t('wd_approve') }}</button>
                     <button class="btn btn-sm btn-danger" (click)="openModal('reject', item)">{{ lang.t('wd_reject') }}</button>
-                  }
-                  @if (item.status === 'approved' && canComplete) {
-                    <button class="btn btn-sm btn-primary" (click)="openModal('complete', item)">{{ lang.t('wd_complete') }}</button>
                   }
                   @if (item.approvedByAdminId) {
                     <small class="text-muted">{{ lang.t('wd_approved_by') }} #{{ item.approvedByAdminId }}</small>
@@ -63,6 +61,28 @@
                 </div>
               </td>
             </tr>
+            @if (bankDetailsFor() === item.id) {
+              <tr>
+                <td colspan="7">
+                  @if (bankLoading()) {
+                    <div class="loading-overlay"><div class="spinner spinner-lg"></div></div>
+                  } @else if (bankError()) {
+                    <div class="auth-error">{{ bankError() }}</div>
+                  } @else if (bankDetails()) {
+                    <div style="display:flex;flex-direction:column;gap:0.35rem;padding:0.5rem 0">
+                      <div><strong>{{ lang.t('wd_bank_holder') }}:</strong> {{ bankDetails()!.holderName }}</div>
+                      <div><strong>{{ lang.t('wd_bank_name') }}:</strong> {{ bankDetails()!.bankName ?? '—' }}</div>
+                      <div>
+                        <strong>{{ lang.t('wd_bank_iban') }}:</strong>
+                        <span dir="ltr" style="font-family:monospace">{{ bankDetails()!.iban }}</span>
+                        <button class="btn btn-sm btn-secondary" (click)="copyIban()">{{ ibanCopied() ? lang.t('wd_bank_copied') : lang.t('wd_bank_copy') }}</button>
+                      </div>
+                      <div><small class="text-muted">{{ lang.t('wd_bank_iban_masked') }}: <span dir="ltr">{{ bankDetails()!.ibanMasked }}</span></small></div>
+                    </div>
+                  }
+                </td>
+              </tr>
+            }
           }
         </tbody>
       </table>
@@ -90,7 +110,6 @@
         <h3 class="modal-title">
           @if (activeModal() === 'approve') { {{ lang.t('wd_approve') }} }
           @if (activeModal() === 'reject')  { {{ lang.t('wd_reject_title') }} }
-          @if (activeModal() === 'complete'){ {{ lang.t('wd_complete_title') }} }
         </h3>
         <button class="btn btn-ghost btn-sm btn-icon" (click)="closeModal()">✕</button>
       </div>
@@ -98,15 +117,27 @@
         @if (activeModal() === 'approve') {
           <p>{{ lang.t('wd_approve_confirm') }}</p>
           <p><strong>#{{ selectedItem()?.id }}</strong> — {{ formatSAR(selectedItem()?.amount ?? 0) }}</p>
+          <p class="text-muted">{{ lang.t('wd_bank_hint') }}</p>
+          @if (bankLoading()) {
+            <div class="loading-overlay"><div class="spinner spinner-lg"></div></div>
+          } @else if (bankDetails() && bankDetailsFor() === selectedItem()?.id) {
+            <div style="display:flex;flex-direction:column;gap:0.35rem;margin-bottom:0.75rem">
+              <div><strong>{{ lang.t('wd_bank_holder') }}:</strong> {{ bankDetails()!.holderName }}</div>
+              <div><strong>{{ lang.t('wd_bank_name') }}:</strong> {{ bankDetails()!.bankName ?? '—' }}</div>
+              <div><strong>{{ lang.t('wd_bank_iban') }}:</strong> <span dir="ltr" style="font-family:monospace">{{ bankDetails()!.iban }}</span></div>
+              <div><small class="text-muted">{{ lang.t('wd_bank_iban_masked') }}: <span dir="ltr">{{ bankDetails()!.ibanMasked }}</span></small></div>
+            </div>
+          } @else if (bankError()) {
+            <div class="auth-error">{{ bankError() }}</div>
+          }
         }
-        @if (activeModal() === 'reject' || activeModal() === 'complete') {
+        @if (activeModal() === 'reject') {
           <div class="form-group">
             <label class="form-label required">
-              @if (activeModal() === 'reject')  { {{ lang.t('reason') }} }
-              @if (activeModal() === 'complete'){ {{ lang.t('wd_bank_ref') }} }
+              {{ lang.t('reason') }}
             </label>
             <input class="form-control" [(ngModel)]="modalInput"
-              [placeholder]="activeModal() === 'reject' ? lang.t('wd_reject_reason_ph') : lang.t('wd_bank_ref_ph')" />
+              [placeholder]="lang.t('wd_reject_reason_ph')" />
           </div>
         }
         @if (modalError()) {

@@ -1,4 +1,5 @@
 using Etamid.Application.AdminAuth;
+using Etamid.Application.Common;
 using Etamid.Domain.Admin;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
@@ -283,7 +284,14 @@ public sealed class ListWithdrawalsHandler(IApplicationDbContext db, AdminAccess
 
 public sealed record ApproveWithdrawalCommand(long Id) : IRequest<Result<WithdrawalDto>>;
 
-public sealed class ApproveWithdrawalHandler(IApplicationDbContext db, AdminAccessService access, AdminAuditService audit, IClock clock, NotificationService notifications)
+/// <summary>
+/// Approve-only flow: approval IS the completion — there is no bank
+/// reference and no second step. Approving marks the withdrawal Completed
+/// and debits the wallet at once, so approve only when the payout is
+/// really being made (or for a test). The /complete endpoint stays for
+/// API callers and rows that were already Approved.
+/// </summary>
+public sealed class ApproveWithdrawalHandler(IApplicationDbContext db, AdminAccessService access, AdminAuditService audit, IClock clock, EscrowLedgerService ledger, NotificationService notifications)
     : IRequestHandler<ApproveWithdrawalCommand, Result<WithdrawalDto>>
 {
     public async Task<Result<WithdrawalDto>> Handle(ApproveWithdrawalCommand r, CancellationToken ct)
@@ -301,12 +309,15 @@ public sealed class ApproveWithdrawalHandler(IApplicationDbContext db, AdminAcce
         if (wallet is null || wallet.AvailableBalance < request.Amount) return WalletErrors.InsufficientBalance;
 
         var before = request.Status;
-        request.Status = WithdrawalStatus.Approved;
+        var payoutError = await WithdrawalCompletion.PostPayoutAsync(
+            db, ledger, clock, request, wallet, admin.Id, bankReference: null, ct);
+        if (payoutError is not null) return payoutError;
+
         request.ApprovedAt = clock.UtcNow;
+        request.ApprovedByAdminId = admin.Id;
         notifications.Create(request.UserId, NotificationType.Wallet,
             "NOTIF_WALLET_WITHDRAWAL_TITLE", "NOTIF_WALLET_WITHDRAWAL_BODY",
             $"{request.Amount} SAR");
-        request.ApprovedByAdminId = admin.Id;
         audit.Record(AuditActorType.Admin, admin.Id, "admin.withdrawal.approve", "WithdrawalRequest", request.Id,
             new { status = before.ToString() }, new { status = request.Status.ToString() });
         await db.SaveChangesAsync(ct);
@@ -381,8 +392,40 @@ public sealed class CompleteWithdrawalHandler(
         var wallet = await db.Wallets.FirstOrDefaultAsync(w => w.Id == request.WalletId, ct);
         if (wallet is null || wallet.AvailableBalance < request.Amount) return WalletErrors.InsufficientBalance;
 
-        // The money leaves the wallet only here, when the operator confirms
-        // the manual bank transfer: Dr user wallet / Cr BankPayout, balanced.
+        var before = request.Status;
+        var payoutError = await WithdrawalCompletion.PostPayoutAsync(
+            db, ledger, clock, request, wallet, admin.Id, r.BankReference, ct);
+        if (payoutError is not null) return payoutError;
+
+        notifications.Create(request.UserId, NotificationType.Wallet,
+            "NOTIF_WALLET_WITHDRAWAL_TITLE", "NOTIF_WALLET_WITHDRAWAL_BODY",
+            $"{request.Amount} SAR");
+        // The approver stays recorded: only fill the field when nobody did (the completing admin is in the audit row).
+        request.ApprovedByAdminId ??= admin.Id;
+        audit.Record(AuditActorType.Admin, admin.Id, "admin.withdrawal.complete", "WithdrawalRequest", request.Id,
+            new { status = before.ToString() }, new { status = request.Status.ToString(), bankReference = r.BankReference });
+        await db.SaveChangesAsync(ct);
+        return Result.Success(WalletQueries.ToDto(request));
+    }
+}
+
+/// <summary>
+/// Shared payout: posts the withdrawal (Dr user wallet / Cr BankPayout,
+/// balanced, idempotent on "withdrawal:{id}"), marks the request
+/// Completed and updates the wallet balance. Used by Approve (no bank
+/// reference — the approve-only flow) and by Complete (with a reference,
+/// kept for API callers and rows that were already Approved).
+/// Returns null on success, or the error to return. Nothing is saved
+/// here — the caller saves once, so an error leaves no partial state.
+/// </summary>
+internal static class WithdrawalCompletion
+{
+    public static async Task<Error?> PostPayoutAsync(
+        IApplicationDbContext db, EscrowLedgerService ledger, IClock clock,
+        WithdrawalRequest request, Wallet wallet, long adminId, string? bankReference,
+        CancellationToken ct)
+    {
+        // The money leaves the wallet here: Dr user wallet / Cr BankPayout, balanced.
         var payout = await ledger.GetPlatformAccountAsync(LedgerAccountType.BankPayout, ct);
         var lines = new List<PostingLine>
         {
@@ -407,7 +450,7 @@ public sealed class CompleteWithdrawalHandler(
             Description = $"Withdrawal {request.Id} to bank account",
             IdempotencyKey = key,
             CreatedByType = CreatedByType.Admin,
-            CreatedById = admin.Id
+            CreatedById = adminId
         };
         transaction.Entries.Add(new LedgerEntry
         {
@@ -420,20 +463,59 @@ public sealed class CompleteWithdrawalHandler(
         });
         db.LedgerTransactions.Add(transaction);
 
-        var before = request.Status;
         wallet.AvailableBalance = balanceAfter;
         request.Status = WithdrawalStatus.Completed;
         request.ProcessedAt = clock.UtcNow;
-        request.BankReference = r.BankReference;
-        notifications.Create(request.UserId, NotificationType.Wallet,
-            "NOTIF_WALLET_WITHDRAWAL_TITLE", "NOTIF_WALLET_WITHDRAWAL_BODY",
-            $"{request.Amount} SAR");
-        // The approver stays recorded: only fill the field when nobody did (the completing admin is in the audit row).
-        request.ApprovedByAdminId ??= admin.Id;
-        audit.Record(AuditActorType.Admin, admin.Id, "admin.withdrawal.complete", "WithdrawalRequest", request.Id,
-            new { status = before.ToString() }, new { status = request.Status.ToString(), bankReference = r.BankReference });
+        request.BankReference = bankReference;
+        return null;
+    }
+}
+
+// ---------- Admin: GET /admin/withdrawals/{id}/bank-account ----------
+// The operator needs the full IBAN to make the manual bank transfer: the
+// list only ever carries the masked snapshot, so the full account is
+// revealed here, one withdrawal at a time, permission-gated and audited.
+
+public sealed record WithdrawalBankAccountDto(
+    long WithdrawalId, string HolderName, string Iban, string? BankName, string IbanMasked);
+
+public sealed record GetWithdrawalBankAccountQuery(long Id) : IRequest<Result<WithdrawalBankAccountDto>>;
+
+public sealed class GetWithdrawalBankAccountHandler(
+    IApplicationDbContext db, AdminAccessService access, AdminAuditService audit, IFieldProtector protector)
+    : IRequestHandler<GetWithdrawalBankAccountQuery, Result<WithdrawalBankAccountDto>>
+{
+    public async Task<Result<WithdrawalBankAccountDto>> Handle(GetWithdrawalBankAccountQuery r, CancellationToken ct)
+    {
+        var guard = await access.RequireOperatorAsync(AdminPermissionCodes.WithdrawalsView, ct);
+        if (guard.IsFailure) return guard.Error;
+        var admin = guard.Value;
+
+        var request = await db.WithdrawalRequests.AsNoTracking().FirstOrDefaultAsync(w => w.Id == r.Id, ct);
+        if (request is null) return WalletErrors.WithdrawalNotFound;
+
+        // The account the money must go to is the one snapshotted on the
+        // request: the user may have replaced their bank account since.
+        // (Bank accounts are updated in place, so the row is the same one —
+        // but its IBAN may be newer than the snapshot; IbanMasked below
+        // carries the request-time value so the operator can compare.)
+        var account = await db.BankAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == request.BankAccountId, ct);
+        if (account is null) return WalletErrors.WithdrawalNotFound;
+
+        var bank = await db.Banks.AsNoTracking().FirstOrDefaultAsync(b => b.Id == account.BankId, ct);
+
+        // The audit row records THAT the account was viewed, never the IBAN itself.
+        audit.Record(AuditActorType.Admin, admin.Id, "admin.withdrawal.view-bank-account", "WithdrawalRequest", request.Id,
+            new { status = request.Status.ToString() }, new { status = request.Status.ToString(), bankAccountViewed = true });
+        // Read-only otherwise, but the audit row only commits with a save.
         await db.SaveChangesAsync(ct);
-        return Result.Success(WalletQueries.ToDto(request));
+
+        return Result.Success(new WithdrawalBankAccountDto(
+            request.Id,
+            account.HolderName,
+            protector.Unprotect(account.IbanEncrypted),
+            bank is null ? null : LanguageHelper.Pick(bank.NameAr, bank.NameEn),
+            request.IbanSnapshotMasked));
     }
 }
 

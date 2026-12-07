@@ -71,6 +71,15 @@ export interface Withdrawal {
   updatedAt: string;
 }
 
+/** Full bank account for one withdrawal, from GET /api/v1/admin/withdrawals/{id}/bank-account. Revealed only on click, never in the list. */
+export interface WithdrawalBankAccount {
+  withdrawalId: number;
+  holderName: string;
+  iban: string;
+  bankName: string | null;
+  ibanMasked: string;
+}
+
 /** Penalty from GET /api/v1/admin/company-deals/penalties */
 export interface Penalty {
   id: number;
