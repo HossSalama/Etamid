@@ -10,9 +10,11 @@ namespace Etamid.Api.IntegrationTests;
 /// <summary>
 /// Shipping, seller-first (no tracking in v1):
 /// - only the seller creates the deal and picks the carrier;
-/// - accepting takes no body and no delivery address: the address used to be
-///   supplied at accept and frozen into the deal, but shipping is moving to
-///   the shipping carrier APIs, so the address is collected there instead;
+/// - accepting takes an optional body — only the payment method the buyer
+///   picked (apple_pay / mada / wallet / card); no delivery address: the
+///   address used to be supplied at accept and frozen into the deal, but
+///   shipping is moving to the shipping carrier APIs, so the address is
+///   collected there instead;
 /// - delivering needs no tracking number, and the tracking endpoint is gone:
 ///   delivery ends with the buyer's receipt confirmation.
 /// </summary>
@@ -190,5 +192,67 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
 
         (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await DealDetail(buyer, id)).GetProperty("status").GetString().Should().Be("inspection");
+    }
+
+    [Fact]
+    public async Task Accept_with_payment_method_shows_it_on_detail_list_and_home()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var companyId = await ShippingCompanyId(buyer);
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Shipped item", buyerPhoneOrCode = buyer.Phone, description = "Delivery to buyer address",
+            amount = 250m, durationValue = 3, durationUnit = "day", needShipping = true,
+            shippingCompanyId = companyId, dealDetails = "Buy a used phone, original, never opened."
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var id = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { paymentMethod = "apple_pay" });
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
+
+        // Detail: everything the app's deal screen shows.
+        var detail = await DealDetail(buyer, id);
+        detail.GetProperty("paymentMethod").GetString().Should().Be("apple_pay");
+        detail.GetProperty("shippingCompanyName").GetString().Should().BeOneOf("أرامكس", "Aramex");
+        detail.GetProperty("dealDetails").GetString().Should().Be("Buy a used phone, original, never opened.");
+        detail.GetProperty("durationValue").GetInt32().Should().Be(3);
+        detail.GetProperty("durationUnit").GetString().Should().Be("day");
+        detail.GetProperty("counterpartyWhatsapp").GetString().Should().EndWith(seller.Phone[1..]);
+        detail.GetProperty("counterpartyAvatarUrl").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // List item (My Deals) carries the same fields, no second call needed.
+        var list = await Json(await buyer.Client.GetAsync("/api/v1/deals?role=buyer&tab=new"));
+        var item = list.GetProperty("data")[0];
+        item.GetProperty("paymentMethod").GetString().Should().Be("apple_pay");
+        item.GetProperty("shippingCompanyName").GetString().Should().BeOneOf("أرامكس", "Aramex");
+        item.GetProperty("dealDetails").GetString().Should().Be("Buy a used phone, original, never opened.");
+        item.GetProperty("durationValue").GetInt32().Should().Be(3);
+        item.GetProperty("durationUnit").GetString().Should().Be("day");
+        item.GetProperty("counterpartyWhatsapp").GetString().Should().EndWith(seller.Phone[1..]);
+        item.GetProperty("counterpartyAvatarUrl").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // Home active deals too (awaiting_funding is active under both rules).
+        var home = await Json(await buyer.Client.GetAsync("/api/v1/home"));
+        var active = home.GetProperty("data").GetProperty("activeDeals")[0];
+        active.GetProperty("paymentMethod").GetString().Should().Be("apple_pay");
+        active.GetProperty("dealDetails").GetString().Should().Be("Buy a used phone, original, never opened.");
+        active.GetProperty("counterpartyWhatsapp").GetString().Should().EndWith(seller.Phone[1..]);
+    }
+
+    [Fact]
+    public async Task Accept_with_unknown_payment_method_is_rejected()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var companyId = await ShippingCompanyId(buyer);
+        var id = await CreateShippingDeal(seller, buyer, companyId);
+
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { paymentMethod = "cash" });
+        accept.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ErrorCode(accept)).Should().Be("INVALID_VALUE");
+
+        (await DealDetail(buyer, id)).GetProperty("status").GetString().Should().Be("pending_acceptance");
     }
 }

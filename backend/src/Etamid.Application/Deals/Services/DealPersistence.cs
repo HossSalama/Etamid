@@ -69,6 +69,12 @@ internal static class DealMapper
         var (companyAr, companyEn, addressText) =
             await ShippingInfoAsync(db, d, ct);
 
+        // One localized carrier name (Accept-Language), next to the Ar/En pair
+        // the app still reads: "أرامكس" / "Aramex" instead of two fields.
+        string? shippingCompanyName = companyAr is null
+            ? null
+            : LanguageHelper.Pick(companyAr, companyEn ?? companyAr);
+
         // The viewer's wallet balance, for the payment choice on the deal screen:
         // same value Home shows (0 when the wallet is not activated yet).
         var wallet = await db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == viewerId, ct);
@@ -99,7 +105,8 @@ internal static class DealMapper
             companyAr, companyEn, addressText,
             DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
             d.DealDetails, walletAvailableBalance,
-            rejectReason, d.RejectNote);
+            rejectReason, d.RejectNote,
+            shippingCompanyName, d.PaymentMethodCode);
     }
 
     /// <summary>

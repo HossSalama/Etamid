@@ -9,7 +9,14 @@ public sealed record DealSummaryDto(
     bool NeedShipping = false, string? ShippingCompanyNameAr = null, string? ShippingCompanyNameEn = null,
     string? ShippingAddressText = null,
     long? CounterpartyId = null, DealBadgeDto? Badge = null, string? CounterpartyStoreName = null,
-    string? Description = null);
+    string? Description = null,
+    // Detail screen fields, also on list/home items so the cards show them
+    // without a second call: the counterparty's avatar + phone (WhatsApp),
+    // the agreement text, the execution duration, one localized carrier name,
+    // and the payment method the buyer picked (null until chosen).
+    string? CounterpartyAvatarUrl = null, string? CounterpartyWhatsapp = null,
+    string? DealDetails = null, int? DurationValue = null, string? DurationUnit = null,
+    string? ShippingCompanyName = null, string? PaymentMethod = null);
 
 public sealed record DealTimelineItemDto(string? From, string To, string ActorType, DateTime At, string? Note);
 
@@ -47,7 +54,10 @@ public sealed record DealDetailDto(
     string? ShippingCompanyNameAr = null, string? ShippingCompanyNameEn = null,
     string? ShippingAddressText = null,
     DealBadgeDto? Badge = null, string? DealDetails = null, decimal WalletAvailableBalance = 0m,
-    string? RejectReason = null, string? RejectNote = null);
+    string? RejectReason = null, string? RejectNote = null,
+    // One localized carrier name (Accept-Language) next to the Ar/En pair,
+    // and the payment method the buyer picked (null until chosen).
+    string? ShippingCompanyName = null, string? PaymentMethod = null);
 
 public sealed record FundSessionDto(
     Guid PaymentId, long DealId, string Status, decimal Amount, string Currency,

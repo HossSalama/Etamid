@@ -550,4 +550,32 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         list.GetProperty("meta").GetProperty("total").GetInt32().Should().Be(0);
         (await Data(await seller.Client.GetAsync("/api/v1/me/bank-account"))).ValueKind.Should().Be(JsonValueKind.Null);
     }
+
+    [Fact]
+    public async Task Deal_fund_from_wallet_records_wallet_payment_method()
+    {
+        // The buyer accepted with apple_pay, but the money came from the wallet:
+        // the method shown is the one that actually paid.
+        var funder = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, funder);
+        (await Post(funder.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = funder.Phone, description = "iPhone in good condition",
+            amount = 500m, durationValue = 24, durationUnit = "hour", needShipping = false
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var dealId = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        (await Post(funder.Client, $"/api/v1/deals/{dealId}/accept", new { paymentMethod = "apple_pay" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null, Key());
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+
+        var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
+        deal.GetProperty("status").GetString().Should().Be("funded");
+        deal.GetProperty("paymentMethod").GetString().Should().Be("wallet");
+    }
 }

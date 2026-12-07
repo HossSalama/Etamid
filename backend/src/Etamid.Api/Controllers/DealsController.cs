@@ -69,12 +69,12 @@ public sealed class DealsController : BaseApiController
     public async Task<IActionResult> Get(long id, CancellationToken ct)
         => Respond(await Sender.Send(new GetDealQuery(id), ct));
 
-    // Accept takes no body: no terms flag, no delivery address (shipping
-    // moves to the shipping carrier APIs). An old client that still sends
-    // a body is fine — the body is simply ignored.
+    // Accept takes an optional body: only the payment method the buyer picked
+    // (apple_pay / mada / wallet / card). An old client that sends no body is
+    // fine — the method stays unknown until funding.
     [HttpPost("{id:long}/accept")]
-    public async Task<IActionResult> Accept(long id, CancellationToken ct)
-        => Respond(await Sender.Send(new AcceptDealCommand(id), ct), "DEAL_ACCEPTED");
+    public async Task<IActionResult> Accept(long id, AcceptDealCommand? command, CancellationToken ct)
+        => Respond(await Sender.Send((command ?? new AcceptDealCommand(id)) with { DealId = id }, ct), "DEAL_ACCEPTED");
 
     [HttpPost("{id:long}/reject")]
     public async Task<IActionResult> Reject(long id, RejectDealCommand command, CancellationToken ct)

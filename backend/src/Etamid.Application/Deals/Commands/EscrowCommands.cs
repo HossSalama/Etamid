@@ -174,6 +174,9 @@ public sealed class FundDealFromWalletHandler(
         var funded = deal.MarkFunded(clock.UtcNow);
         if (funded.IsFailure) return funded.Error;
 
+        // The money came from the wallet, whatever the buyer picked at accept.
+        deal.SetPaymentMethodCode("wallet");
+
         var staged = await ledger.StageWalletFundingAsync(deal, payment, wallet, ct);
         if (staged.IsFailure) return staged.Error;
 

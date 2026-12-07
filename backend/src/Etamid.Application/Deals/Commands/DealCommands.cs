@@ -112,11 +112,24 @@ public sealed class CreateDealHandler(IApplicationDbContext db, ICurrentUser cur
 }
 
 // ======================================================================= Accept
-// Accept takes no body: the buyer accepts by calling the endpoint, with no
-// terms checkbox and no delivery address. The delivery address used to be
-// supplied here and frozen into the deal; shipping is moving to the shipping
-// carrier APIs instead, so the address is collected there, not at accept.
-public sealed record AcceptDealCommand(long DealId) : IRequest<Result<DealDetailDto>>;
+// Accept takes an optional body: only the payment method the buyer picked
+// (apple_pay / mada / wallet / card), recorded on the deal so the detail
+// screen can show it. An old client that sends no body is fine — the method
+// stays unknown until funding (funding from the wallet records "wallet").
+public sealed record AcceptDealCommand(long DealId, string? PaymentMethod = null) : IRequest<Result<DealDetailDto>>;
+
+public sealed class AcceptDealValidator : AbstractValidator<AcceptDealCommand>
+{
+    private static readonly string[] Methods = ["apple_pay", "mada", "card", "wallet"];
+
+    public AcceptDealValidator()
+    {
+        RuleFor(x => x.PaymentMethod)
+            .Must(m => m is not null && Methods.Contains(m.Trim().ToLowerInvariant()))
+            .WithErrorCode("INVALID_VALUE")
+            .When(x => x.PaymentMethod is not null);
+    }
+}
 
 public sealed class AcceptDealHandler(IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files, NotificationService notifications)
     : IRequestHandler<AcceptDealCommand, Result<DealDetailDto>>
@@ -138,6 +151,8 @@ public sealed class AcceptDealHandler(IApplicationDbContext db, ICurrentUser cur
         // Accept freezes price, duration and terms into the digital contract (snapshot + hash).
         var accepted = deal.Accept(userId, settings.PlatformFee, now, settings.FundingWindow);
         if (accepted.IsFailure) return accepted.Error;
+
+        if (r.PaymentMethod is not null) deal.SetPaymentMethodCode(r.PaymentMethod.Trim().ToLowerInvariant());
 
         notifications.Create(deal.SellerId, NotificationType.DealAccepted,
             "NOTIF_DEAL_ACCEPTED_TITLE", "NOTIF_DEAL_ACCEPTED_BODY", deal.Title, dealId: deal.Id);
