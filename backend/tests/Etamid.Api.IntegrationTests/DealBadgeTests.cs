@@ -6,10 +6,11 @@ using System.Text.Json;
 namespace Etamid.Api.IntegrationTests;
 
 /// <summary>
-/// The deal badge: a PendingAcceptance deal returns a badge computed from its
-/// respond deadline (48h by default), on both the detail and the list responses.
-/// The test clock is advanced 25h after creation, so the remaining time is a
-/// deterministic ~23h ("23 hours left", yellow) instead of ~48h.
+/// The deal badge shows the execution duration the seller entered, on both
+/// the detail and the list responses. The test clock is advanced 25h after
+/// creation: the badge does not move with the clock while the deal is still
+/// pending — a 24-hour deal still reads "1 day left" with exactly 86400
+/// remaining seconds.
 /// </summary>
 public class DealBadgeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 {
@@ -44,12 +45,12 @@ public class DealBadgeTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         return new Party(client, local);
     }
 
-    private static async Task<long> CreateDeal(Party buyer, Party seller)
+    private static async Task<long> CreateDeal(Party buyer, Party seller, int durationValue = 24, string durationUnit = "hour")
     {
         var r = await seller.Client.PostAsJsonAsync("/api/v1/deals", new
         {
             title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
-            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
+            amount = 1000m, durationValue, durationUnit, needShipping = false
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
@@ -63,26 +64,43 @@ public class DealBadgeTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         var seller = await NewUser();
         var dealId = await CreateDeal(buyer, seller);
 
-        // Respond window is 48h by default; move 25h forward so ~23h remain.
+        // The badge is the entered duration, not the 48h respond window:
+        // move 25h forward and it still shows the full 24h duration.
         factory.Clock.Advance(TimeSpan.FromHours(25));
 
         var detail = await buyer.Client.GetAsync($"/api/v1/deals/{dealId}");
         detail.StatusCode.Should().Be(HttpStatusCode.OK, await detail.Content.ReadAsStringAsync());
         var badge = (await Data(detail)).GetProperty("badge");
-        badge.GetProperty("text").GetString().Should().Be("23 hours left");
+        badge.GetProperty("text").GetString().Should().Be("1 day left");
         badge.GetProperty("color").GetString().Should().Be("yellow");
-        badge.GetProperty("remainingSeconds").GetInt32().Should()
-            .BeGreaterThan(22 * 3600).And.BeLessThanOrEqualTo(23 * 3600);
+        badge.GetProperty("remainingSeconds").GetInt32().Should().Be(24 * 3600);
 
         var list = await buyer.Client.GetAsync("/api/v1/deals?tab=new");
         list.StatusCode.Should().Be(HttpStatusCode.OK, await list.Content.ReadAsStringAsync());
         var items = (await Data(list)).EnumerateArray().ToList();
         items.Should().ContainSingle();
         var listBadge = items[0].GetProperty("badge");
-        listBadge.GetProperty("text").GetString().Should().Be("23 hours left");
+        listBadge.GetProperty("text").GetString().Should().Be("1 day left");
         listBadge.GetProperty("color").GetString().Should().Be("yellow");
-        listBadge.GetProperty("remainingSeconds").GetInt32().Should()
-            .BeGreaterThan(22 * 3600).And.BeLessThanOrEqualTo(23 * 3600);
+        listBadge.GetProperty("remainingSeconds").GetInt32().Should().Be(24 * 3600);
+
+        factory.Clock.Reset();
+    }
+
+    [Fact]
+    public async Task Thirty_day_deal_shows_thirty_days_left()
+    {
+        factory.Clock.Reset();
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await CreateDeal(buyer, seller, 30, "day");
+
+        var detail = await buyer.Client.GetAsync($"/api/v1/deals/{dealId}");
+        detail.StatusCode.Should().Be(HttpStatusCode.OK, await detail.Content.ReadAsStringAsync());
+        var badge = (await Data(detail)).GetProperty("badge");
+        badge.GetProperty("text").GetString().Should().Be("30 days left");
+        badge.GetProperty("color").GetString().Should().Be("green");
+        badge.GetProperty("remainingSeconds").GetInt32().Should().Be(30 * 24 * 3600);
 
         factory.Clock.Reset();
     }

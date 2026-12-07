@@ -123,7 +123,7 @@ public sealed class GetHomeHandler(
                 d.CreatedAt, DealActions.For(d, userId, now, pendingEdit, ratedDealIds.Contains(d.Id)), imageUrl,
                 d.NeedShipping, company?.NameAr, company?.NameEn, addressText,
                 otherId,
-                DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
+                DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
                 store?.StoreName,
                 d.Description,
                 counterpartyAvatarUrl, other?.PhoneNormalized,

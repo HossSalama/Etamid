@@ -103,7 +103,7 @@ internal static class DealMapper
             d.ContractHash, pendingEdit is null ? null : MapEdit(pendingEdit, d),
             DealActions.For(d, viewerId, now, pendingEdit, alreadyRated), timeline, imageUrl, imageUrl,
             companyAr, companyEn, addressText,
-            DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
+            DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
             d.DealDetails, walletAvailableBalance,
             rejectReason, d.RejectNote,
             shippingCompanyName, d.PaymentMethodCode);

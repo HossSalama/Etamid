@@ -10,7 +10,7 @@ public class DealBadgeTests
     [Fact]
     public void More_than_three_days_is_green_with_whole_days()
     {
-        var badge = DealBadge.For(DealStatus.PendingAcceptance, Now.AddDays(5), null, null, Now);
+        var badge = DealBadge.For(DealStatus.PendingAcceptance, TimeSpan.FromDays(5), null, Now);
 
         badge.Should().NotBeNull();
         badge!.Text.Should().Be("5 days left");
@@ -21,7 +21,7 @@ public class DealBadgeTests
     [Fact]
     public void Exactly_three_days_is_yellow_like_the_iOS_example()
     {
-        var badge = DealBadge.For(DealStatus.PendingAcceptance, Now.AddDays(3), null, null, Now);
+        var badge = DealBadge.For(DealStatus.PendingAcceptance, TimeSpan.FromDays(3), null, Now);
 
         badge.Should().NotBeNull();
         badge!.Text.Should().Be("3 days left");
@@ -32,7 +32,7 @@ public class DealBadgeTests
     [Fact]
     public void Six_hours_is_red()
     {
-        var badge = DealBadge.For(DealStatus.PendingAcceptance, Now.AddHours(6), null, null, Now);
+        var badge = DealBadge.For(DealStatus.PendingAcceptance, TimeSpan.FromHours(6), null, Now);
 
         badge.Should().NotBeNull();
         badge!.Text.Should().Be("6 hours left");
@@ -45,7 +45,7 @@ public class DealBadgeTests
     {
         // 30m30s left: ceiling, so the badge never says "0 minutes left" while
         // seconds still remain.
-        var badge = DealBadge.For(DealStatus.PendingAcceptance, Now.AddMinutes(30).AddSeconds(30), null, null, Now);
+        var badge = DealBadge.For(DealStatus.PendingAcceptance, TimeSpan.FromMinutes(30).Add(TimeSpan.FromSeconds(30)), null, Now);
 
         badge.Should().NotBeNull();
         badge!.Text.Should().Be("31 minutes left");
@@ -56,18 +56,18 @@ public class DealBadgeTests
     [Fact]
     public void Singular_units_use_singular_words()
     {
-        DealBadge.For(DealStatus.PendingAcceptance, Now.AddDays(1).AddHours(2), null, null, Now)!
+        DealBadge.For(DealStatus.PendingAcceptance, TimeSpan.FromDays(1).Add(TimeSpan.FromHours(2)), null, Now)!
             .Text.Should().Be("1 day left");
-        DealBadge.For(DealStatus.PendingAcceptance, Now.AddHours(1), null, null, Now)!
+        DealBadge.For(DealStatus.PendingAcceptance, TimeSpan.FromHours(1), null, Now)!
             .Text.Should().Be("1 hour left");
-        DealBadge.For(DealStatus.PendingAcceptance, Now.AddSeconds(30), null, null, Now)!
+        DealBadge.For(DealStatus.PendingAcceptance, TimeSpan.FromSeconds(30), null, Now)!
             .Text.Should().Be("1 minute left");
     }
 
     [Fact]
-    public void Past_deadline_is_grey_expired_with_zero_seconds()
+    public void Past_inspection_end_is_grey_expired_with_zero_seconds()
     {
-        var badge = DealBadge.For(DealStatus.PendingAcceptance, Now.AddHours(-1), null, null, Now);
+        var badge = DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(1), Now.AddHours(-1), Now);
 
         badge.Should().NotBeNull();
         badge!.Text.Should().Be("Expired");
@@ -87,14 +87,16 @@ public class DealBadgeTests
     [InlineData(DealStatus.Refunded)]
     public void Statuses_without_an_active_deadline_have_no_badge(DealStatus status)
     {
-        DealBadge.For(status, Now.AddDays(2), Now.AddDays(2), Now.AddDays(2), Now)
+        DealBadge.For(status, TimeSpan.FromDays(2), Now.AddDays(2), Now)
             .Should().BeNull();
     }
 
     [Fact]
-    public void PendingAcceptance_uses_the_respond_deadline()
+    public void PendingAcceptance_shows_the_full_duration()
     {
-        var badge = DealBadge.For(DealStatus.PendingAcceptance, Now.AddDays(2), Now.AddDays(10), Now.AddDays(10), Now);
+        // The duration is shown as entered, whatever the inspection end says:
+        // a 2-day deal reads "2 days left" even though inspection would end in 10.
+        var badge = DealBadge.For(DealStatus.PendingAcceptance, TimeSpan.FromDays(2), Now.AddDays(10), Now);
 
         badge.Should().NotBeNull();
         badge!.Text.Should().Be("2 days left");
@@ -102,9 +104,9 @@ public class DealBadgeTests
     }
 
     [Fact]
-    public void AwaitingFunding_uses_the_funding_expiry()
+    public void AwaitingFunding_shows_the_full_duration()
     {
-        var badge = DealBadge.For(DealStatus.AwaitingFunding, Now.AddHours(1), Now.AddDays(5), null, Now);
+        var badge = DealBadge.For(DealStatus.AwaitingFunding, TimeSpan.FromDays(5), null, Now);
 
         badge.Should().NotBeNull();
         badge!.Text.Should().Be("5 days left");
@@ -112,9 +114,9 @@ public class DealBadgeTests
     }
 
     [Fact]
-    public void Inspection_uses_the_inspection_end()
+    public void Inspection_counts_the_inspection_end_live()
     {
-        var badge = DealBadge.For(DealStatus.Inspection, Now.AddDays(9), Now.AddDays(9), Now.AddHours(2), Now);
+        var badge = DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(9), Now.AddHours(2), Now);
 
         badge.Should().NotBeNull();
         badge!.Text.Should().Be("2 hours left");
@@ -122,9 +124,8 @@ public class DealBadgeTests
     }
 
     [Fact]
-    public void Missing_deadline_for_an_active_status_has_no_badge()
+    public void Missing_inspection_end_has_no_badge()
     {
-        DealBadge.For(DealStatus.AwaitingFunding, Now.AddHours(1), null, null, Now).Should().BeNull();
-        DealBadge.For(DealStatus.Inspection, Now.AddDays(1), null, null, Now).Should().BeNull();
+        DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(1), null, Now).Should().BeNull();
     }
 }
