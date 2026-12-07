@@ -14,8 +14,9 @@ namespace Etamid.Application.Dashboard;
 /// <summary>
 /// Everything the mobile home screen shows, in one call: the user, the wallet
 /// (same shape as GET /me/wallet) and the active deals (same shape as
-/// GET /deals). Active = the New + InProgress tabs: anything not yet
-/// Released / Rejected / Cancelled / Expired / Refunded.
+/// GET /deals). Active = everything the buyer already accepted:
+/// AwaitingFunding + InProgress. A deal still waiting for acceptance
+/// (PendingAcceptance) is NOT active — it shows nowhere until the buyer accepts.
 /// </summary>
 public sealed record HomeDto(
     HomeUserDto User,
@@ -44,7 +45,9 @@ public sealed class GetHomeHandler(
         var wallet = await db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == userId, ct);
         var walletDto = await WalletQueries.BuildDtoAsync(db, userId, wallet, ct);
 
-        var activeStatuses = DealActions.StatusesOf(DealCategory.New)
+        // Active only once the buyer accepted: AwaitingFunding + InProgress.
+        // PendingAcceptance (created, buyer hasn't accepted yet) is not active.
+        var activeStatuses = new[] { DealStatus.AwaitingFunding }
             .Concat(DealActions.StatusesOf(DealCategory.InProgress))
             .ToArray();
         var baseQuery = db.Deals.AsNoTracking()

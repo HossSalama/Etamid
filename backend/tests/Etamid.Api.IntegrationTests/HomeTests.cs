@@ -104,7 +104,7 @@ public class HomeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     }
 
     [Fact]
-    public async Task Home_returns_wallet_and_active_deal_with_store_name()
+    public async Task Pending_acceptance_deal_is_not_active_until_buyer_accepts()
     {
         var buyer = await NewUser("Home Buyer");
         var seller = await NewUser("Home Seller");
@@ -112,6 +112,15 @@ public class HomeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var dealId = await CreateDeal(buyer, seller, amount: 6200m);
         (await Post(buyer.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
 
+        // Created but not accepted yet: nowhere on Home.
+        var before = (await Home(buyer)).GetProperty("data");
+        before.GetProperty("activeDealsCount").GetInt32().Should().Be(0);
+        before.GetProperty("activeDeals").GetArrayLength().Should().Be(0);
+
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{dealId}/accept");
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
+
+        // Accepted: active now, awaiting funding.
         var body = await Home(buyer);
         var data = body.GetProperty("data");
 
@@ -126,7 +135,7 @@ public class HomeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         deal.GetProperty("title").GetString().Should().Be("Used phone");
         deal.GetProperty("description").GetString().Should().Be("iPhone in good condition");
         deal.GetProperty("amount").GetDecimal().Should().Be(6200m);
-        deal.GetProperty("status").GetString().Should().Be("pending_acceptance");
+        deal.GetProperty("status").GetString().Should().Be("awaiting_funding");
         deal.GetProperty("role").GetString().Should().Be("buyer");
         deal.GetProperty("counterpartyName").GetString().Should().Be("Home Seller");
         deal.GetProperty("counterpartyStoreName").GetString().Should().Be("Nabila Shop");
