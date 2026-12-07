@@ -147,7 +147,7 @@ public sealed class GetWalletTransactionsHandler(IApplicationDbContext db, ICurr
 
 // ---------- POST /me/wallet/withdrawals ----------
 
-public sealed record RequestWithdrawalCommand(decimal Amount, string IdempotencyKey)
+public sealed record RequestWithdrawalCommand(decimal Amount, string? IdempotencyKey = null)
     : IRequest<Result<WithdrawalDto>>;
 
 public sealed class RequestWithdrawalValidator : AbstractValidator<RequestWithdrawalCommand>
@@ -158,7 +158,7 @@ public sealed class RequestWithdrawalValidator : AbstractValidator<RequestWithdr
             .GreaterThan(0m).WithErrorCode("INVALID_VALUE")
             .LessThanOrEqualTo(10_000_000m).WithErrorCode("INVALID_VALUE")
             .Must(a => decimal.Round(a, 2) == a).WithErrorCode("INVALID_VALUE");
-        RuleFor(x => x.IdempotencyKey).NotEmpty().WithErrorCode("REQUIRED").MaximumLength(100).WithErrorCode("TOO_LONG");
+        RuleFor(x => x.IdempotencyKey).MaximumLength(100).WithErrorCode("TOO_LONG");
     }
 }
 
@@ -171,9 +171,14 @@ public sealed class RequestWithdrawalHandler(IApplicationDbContext db, ICurrentU
         var wallet = await db.Wallets.FirstOrDefaultAsync(w => w.UserId == userId, ct);
         if (wallet is null || !wallet.Activated) return WalletErrors.NotActivated;
 
-        // A replayed idempotency key returns the original request, never a second one.
+        // The app sends one key per withdrawal attempt; when it does not, the server
+        // mints one, so the request is still stored under a key and a replay of the
+        // same key returns the original request, never a second one.
+        var idempotencyKey = string.IsNullOrWhiteSpace(r.IdempotencyKey)
+            ? Guid.NewGuid().ToString()
+            : r.IdempotencyKey;
         var replayed = await db.WithdrawalRequests.AsNoTracking()
-            .FirstOrDefaultAsync(w => w.UserId == userId && w.IdempotencyKey == r.IdempotencyKey, ct);
+            .FirstOrDefaultAsync(w => w.UserId == userId && w.IdempotencyKey == idempotencyKey, ct);
         if (replayed is not null) return Result.Success(WalletQueries.ToDto(replayed));
 
         var bank = await db.BankAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.UserId == userId, ct);
@@ -195,7 +200,7 @@ public sealed class RequestWithdrawalHandler(IApplicationDbContext db, ICurrentU
             Amount = r.Amount,
             FeeAmount = 0m,
             Status = WithdrawalStatus.Pending,
-            IdempotencyKey = r.IdempotencyKey
+            IdempotencyKey = idempotencyKey
         };
         db.WithdrawalRequests.Add(request);
         notifications.Create(userId, NotificationType.Wallet,
