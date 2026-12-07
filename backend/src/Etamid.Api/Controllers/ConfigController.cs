@@ -1,4 +1,5 @@
 using Etamid.Application.Config;
+using Etamid.Application.Files;
 using Etamid.Application.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -63,8 +64,37 @@ public sealed class SupportController : BaseApiController
         => Respond(await Sender.Send(new GetSupportTicketDetailQuery(ticketId), ct));
 
     [HttpPost("tickets/{ticketId:long}/messages")]
+    [Consumes("application/json")]
     public async Task<IActionResult> PostTicketMessage(
         long ticketId, PostSupportTicketMessageCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { TicketId = ticketId }, ct),
             "SUPPORT_TICKET_MESSAGE_SENT", StatusCodes.Status201Created);
+
+    /// <summary>
+    /// Post a support-ticket message with a file attached in the same request:
+    /// multipart/form-data with message and an optional "file". The JSON
+    /// endpoint above stays as-is. The file goes through the same upload
+    /// rules as POST /uploads (jpg/png/webp/pdf, up to 10MB). Hidden from
+    /// Swagger: an OpenAPI path holds one operation per method.
+    /// </summary>
+    [HttpPost("tickets/{ticketId:long}/messages")]
+    [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> PostTicketMessageFromForm(
+        long ticketId, [FromForm] SupportTicketMessageForm form, CancellationToken ct)
+    {
+        var filePublicId = form.FilePublicId;
+        if (form.File is not null && form.File.Length > 0)
+        {
+            await using var stream = form.File.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadFileCommand(stream, form.File.FileName, "support"), ct);
+            if (uploaded.IsFailure) return Respond<SupportTicketMessageDto>(uploaded.Error);
+            filePublicId = uploaded.Value.FileId;
+        }
+
+        var command = new PostSupportTicketMessageCommand(ticketId, form.Message, filePublicId);
+        return Respond(await Sender.Send(command, ct),
+            "SUPPORT_TICKET_MESSAGE_SENT", StatusCodes.Status201Created);
+    }
 }
