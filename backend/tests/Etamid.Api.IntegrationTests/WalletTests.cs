@@ -28,6 +28,9 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     private const string IbanRajhi2 = "SA7380000000608010167520";
     private const string IbanRajhi3 = "SA6780000000608010167531";
     private const string IbanRajhi4 = "SA7480000000608010167599";
+    private const string IbanRajhi5 = "SA5280000000608010167510";
+    private const string IbanRajhi6 = "SA2580000000608010167511";
+    private const string IbanRajhi7 = "SA9580000000608010167512";
     private static int _counter = 9000;
 
     private readonly HttpClient _anon = factory.CreateClient();
@@ -485,5 +488,66 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         deal.GetProperty("status").GetString().Should().Be("awaiting_funding");
         var wallet = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
         wallet.GetProperty("availableBalance").GetDecimal().Should().Be(950m);
+    }
+
+    [Fact]
+    public async Task Withdrawal_with_inline_bank_account_saves_it_and_withdraws()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        await ReleasedDeal(buyer, seller);
+        (await Post(seller.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // No bank account saved yet: the account rides along with the withdrawal.
+        var request = await Post(seller.Client, "/api/v1/me/wallet/withdrawals",
+            new { amount = 400m, bankAccount = new { holderName = "Wallet Seller", iban = IbanRajhi5 } });
+        request.StatusCode.Should().Be(HttpStatusCode.Created, await request.Content.ReadAsStringAsync());
+        var created = await Data(request);
+        created.GetProperty("status").GetString().Should().Be("pending");
+        created.GetProperty("ibanSnapshotMasked").GetString().Should().EndWith("7510");
+
+        // And the account is now the saved one.
+        var account = await Data(await seller.Client.GetAsync("/api/v1/me/bank-account"));
+        account.GetProperty("holderName").GetString().Should().Be("Wallet Seller");
+        account.GetProperty("ibanMasked").GetString().Should().EndWith("7510");
+    }
+
+    [Fact]
+    public async Task Withdrawal_with_inline_bank_account_replaces_saved_account()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        await ReleasedDeal(buyer, seller);
+        (await Post(seller.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var save = await seller.Client.PutAsJsonAsync("/api/v1/me/bank-account", new { holderName = "Wallet Seller", iban = IbanRajhi6 });
+        save.StatusCode.Should().Be(HttpStatusCode.OK, await save.Content.ReadAsStringAsync());
+
+        var request = await Post(seller.Client, "/api/v1/me/wallet/withdrawals",
+            new { amount = 100m, idempotencyKey = Key(), bankAccount = new { holderName = "Wallet Seller 2", iban = IbanRajhi7 } });
+        request.StatusCode.Should().Be(HttpStatusCode.Created, await request.Content.ReadAsStringAsync());
+        (await Data(request)).GetProperty("ibanSnapshotMasked").GetString().Should().EndWith("7512");
+
+        var account = await Data(await seller.Client.GetAsync("/api/v1/me/bank-account"));
+        account.GetProperty("holderName").GetString().Should().Be("Wallet Seller 2");
+        account.GetProperty("ibanMasked").GetString().Should().EndWith("7512");
+    }
+
+    [Fact]
+    public async Task Withdrawal_with_invalid_inline_bank_account_is_rejected()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        await ReleasedDeal(buyer, seller);
+        (await Post(seller.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var request = await Post(seller.Client, "/api/v1/me/wallet/withdrawals",
+            new { amount = 100m, idempotencyKey = Key(), bankAccount = new { holderName = "Wallet Seller", iban = "SA00INVALID" } });
+        request.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(request)).Should().Be("INVALID_IBAN");
+
+        // Nothing was saved and no withdrawal was created.
+        var list = await Json(await seller.Client.GetAsync("/api/v1/me/wallet/withdrawals"));
+        list.GetProperty("meta").GetProperty("total").GetInt32().Should().Be(0);
+        (await Data(await seller.Client.GetAsync("/api/v1/me/bank-account"))).ValueKind.Should().Be(JsonValueKind.Null);
     }
 }
