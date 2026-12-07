@@ -3,6 +3,7 @@ using Etamid.Application.Deals.Commands;
 using Etamid.Application.Deals.Queries;
 using Etamid.Application.Disputes;
 using Etamid.Application.Files;
+using Etamid.SharedKernel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -112,20 +113,109 @@ public sealed class DealsController : BaseApiController
         => Respond(await Sender.Send(new ReleaseEscrowCommand(id, IdempotencyKey), ct), "DEAL_RELEASED");
 
     [HttpPost("{id:long}/dispute")]
+    [Consumes("application/json")]
     public async Task<IActionResult> Dispute(long id, OpenDisputeCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { DealId = id }, ct), "DEAL_DISPUTE_OPENED", StatusCodes.Status201Created);
+
+    /// <summary>
+    /// Open a dispute with the files attached in the same request:
+    /// multipart/form-data with reasonId, details and up to 5 "files".
+    /// The JSON endpoint above stays as-is — this is an additive alternative,
+    /// not a replacement. Each file goes through the same upload rules as
+    /// POST /uploads (jpg/png/webp/pdf, up to 10MB, real type sniffed from
+    /// the first bytes); a bad file fails the whole open, nothing is opened.
+    /// Hidden from Swagger: an OpenAPI path holds one operation per method.
+    /// </summary>
+    [HttpPost("{id:long}/dispute")]
+    [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [RequestSizeLimit(5 * FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> DisputeFromForm(long id, [FromForm] OpenDisputeForm form, CancellationToken ct)
+    {
+        var attached = form.Files?.Count(f => f is not null && f.Length > 0) ?? 0;
+        if ((form.FilePublicIds?.Count ?? 0) + attached > 5)
+            return Respond<DisputeDto>(Error.Validation("INVALID_VALUE", "files"));
+
+        var filePublicIds = new List<string>(form.FilePublicIds ?? []);
+        foreach (var file in form.Files ?? [])
+        {
+            if (file is null || file.Length == 0) continue;
+            await using var stream = file.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadFileCommand(stream, file.FileName, "dispute"), ct);
+            if (uploaded.IsFailure) return Respond<DisputeDto>(uploaded.Error);
+            filePublicIds.Add(uploaded.Value.FileId);
+        }
+
+        var command = new OpenDisputeCommand(id, form.ReasonId, form.Details ?? string.Empty, filePublicIds);
+        return Respond(await Sender.Send(command, ct), "DEAL_DISPUTE_OPENED", StatusCodes.Status201Created);
+    }
 
     [HttpGet("{id:long}/dispute")]
     public async Task<IActionResult> GetDispute(long id, CancellationToken ct)
         => Respond(await Sender.Send(new GetDisputeQuery(id), ct));
 
     [HttpPost("{id:long}/dispute/messages")]
+    [Consumes("application/json")]
     public async Task<IActionResult> PostDisputeMessage(long id, PostDisputeMessageCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { DealId = id }, ct), "DISPUTE_MESSAGE_SENT", StatusCodes.Status201Created);
 
+    /// <summary>
+    /// Post a dispute message with a file attached in the same request:
+    /// multipart/form-data with message, isInternalNote and an optional "file".
+    /// The JSON endpoint above stays as-is. The file goes through the same
+    /// upload rules as POST /uploads (jpg/png/webp/pdf, up to 10MB).
+    /// Hidden from Swagger: an OpenAPI path holds one operation per method.
+    /// </summary>
+    [HttpPost("{id:long}/dispute/messages")]
+    [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> PostDisputeMessageFromForm(long id, [FromForm] DisputeMessageForm form, CancellationToken ct)
+    {
+        var filePublicId = form.FilePublicId;
+        if (form.File is not null && form.File.Length > 0)
+        {
+            await using var stream = form.File.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadFileCommand(stream, form.File.FileName, "dispute"), ct);
+            if (uploaded.IsFailure) return Respond<DisputeMessageDto>(uploaded.Error);
+            filePublicId = uploaded.Value.FileId;
+        }
+
+        var command = new PostDisputeMessageCommand(id, form.Message, filePublicId, form.IsInternalNote);
+        return Respond(await Sender.Send(command, ct), "DISPUTE_MESSAGE_SENT", StatusCodes.Status201Created);
+    }
+
     [HttpPost("{id:long}/dispute/attachments")]
+    [Consumes("application/json")]
     public async Task<IActionResult> AddDisputeAttachment(long id, AddDisputeAttachmentCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { DealId = id }, ct), "DISPUTE_ATTACHMENT_ADDED", StatusCodes.Status201Created);
+
+    /// <summary>
+    /// Add a dispute attachment with the file in the same request:
+    /// multipart/form-data with a "file" (and an optional messageId).
+    /// The JSON endpoint above stays as-is. The file goes through the same
+    /// upload rules as POST /uploads (jpg/png/webp/pdf, up to 10MB).
+    /// Hidden from Swagger: an OpenAPI path holds one operation per method.
+    /// </summary>
+    [HttpPost("{id:long}/dispute/attachments")]
+    [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> AddDisputeAttachmentFromForm(long id, [FromForm] DisputeAttachmentForm form, CancellationToken ct)
+    {
+        var filePublicId = form.FilePublicId;
+        if (form.File is not null && form.File.Length > 0)
+        {
+            await using var stream = form.File.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadFileCommand(stream, form.File.FileName, "dispute"), ct);
+            if (uploaded.IsFailure) return Respond<DisputeAttachmentDto>(uploaded.Error);
+            filePublicId = uploaded.Value.FileId;
+        }
+        if (string.IsNullOrWhiteSpace(filePublicId)) return Respond<DisputeAttachmentDto>(FileErrors.Required);
+
+        var command = new AddDisputeAttachmentCommand(id, filePublicId, form.MessageId);
+        return Respond(await Sender.Send(command, ct), "DISPUTE_ATTACHMENT_ADDED", StatusCodes.Status201Created);
+    }
 
     [HttpPost("{id:long}/rating")]
     public async Task<IActionResult> Rate(long id, RateDealCommand command, CancellationToken ct)

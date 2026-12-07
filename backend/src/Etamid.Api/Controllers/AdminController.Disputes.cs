@@ -1,4 +1,6 @@
 using Etamid.Application.Disputes;
+using Etamid.Application.Files;
+using Etamid.SharedKernel;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Etamid.Api.Controllers;
@@ -30,8 +32,41 @@ public sealed partial class AdminController
     // The dispute could not be resolved: the admin sends its documents to the
     // buyer so the buyer can take the case to court. Moves no money.
     [HttpPost("disputes/{disputeId:long}/send-documents")]
+    [Consumes("application/json")]
     public async Task<IActionResult> SendDisputeDocuments(long disputeId, SendDisputeDocumentsCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { DisputeId = disputeId }, ct), "DISPUTE_DOCUMENTS_SENT");
+
+    /// <summary>
+    /// Send dispute documents with the files attached in the same request:
+    /// multipart/form-data with up to 5 "files". The JSON endpoint above
+    /// stays as-is. The admin has no app-user id, so each file goes through
+    /// the admin upload (purpose "dispute", jpg/png/webp/pdf, up to 10MB) —
+    /// the same path as POST /api/v1/admin/uploads — never the user upload.
+    /// Hidden from Swagger: an OpenAPI path holds one operation per method.
+    /// </summary>
+    [HttpPost("disputes/{disputeId:long}/send-documents")]
+    [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [RequestSizeLimit(5 * FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> SendDisputeDocumentsFromForm(long disputeId, [FromForm] SendDisputeDocumentsForm form, CancellationToken ct)
+    {
+        var attached = form.Files?.Count(f => f is not null && f.Length > 0) ?? 0;
+        if ((form.FilePublicIds?.Count ?? 0) + attached > 5)
+            return Respond<DisputeDetailDto>(Error.Validation("INVALID_VALUE", "files"));
+
+        var filePublicIds = new List<string>(form.FilePublicIds ?? []);
+        foreach (var file in form.Files ?? [])
+        {
+            if (file is null || file.Length == 0) continue;
+            await using var stream = file.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadAdminFileCommand(stream, file.FileName), ct);
+            if (uploaded.IsFailure) return Respond<DisputeDetailDto>(uploaded.Error);
+            filePublicIds.Add(uploaded.Value.FileId);
+        }
+
+        var command = new SendDisputeDocumentsCommand(disputeId, filePublicIds);
+        return Respond(await Sender.Send(command, ct), "DISPUTE_DOCUMENTS_SENT");
+    }
 
     // The admin mediates in the thread: a message here is visible to both parties.
     [HttpPost("disputes/{disputeId:long}/messages")]

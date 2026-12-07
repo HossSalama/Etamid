@@ -43,8 +43,35 @@ public sealed partial class MeController
         => Respond(await Sender.Send(new GetMyStoreQuery(), ct));
 
     [HttpPut("store")]
+    [Consumes("application/json")]
     public async Task<IActionResult> SaveStore(SaveMyStoreCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command, ct), "STORE_SAVED");
+
+    /// <summary>
+    /// Save the store with the banner attached in the same request:
+    /// multipart/form-data with storeName, categoryId and an optional
+    /// "banner". The JSON endpoint above stays as-is. The file goes through
+    /// the same upload rules as POST /uploads (jpg/png/webp, up to 10MB).
+    /// Hidden from Swagger: an OpenAPI path holds one operation per method.
+    /// </summary>
+    [HttpPut("store")]
+    [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> SaveStoreFromForm([FromForm] StoreForm form, CancellationToken ct)
+    {
+        var bannerFileId = form.BannerFileId;
+        if (form.Banner is not null && form.Banner.Length > 0)
+        {
+            await using var stream = form.Banner.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadFileCommand(stream, form.Banner.FileName, "store_banner"), ct);
+            if (uploaded.IsFailure) return Respond<StoreDto?>(uploaded.Error);
+            bannerFileId = uploaded.Value.FileId;
+        }
+
+        var command = new SaveMyStoreCommand(form.StoreName ?? string.Empty, form.CategoryId, bannerFileId);
+        return Respond(await Sender.Send(command, ct), "STORE_SAVED");
+    }
 
     // ---------- Products (the seller's own catalog, managed from the store editor)
     [HttpGet("products")]
@@ -53,12 +80,67 @@ public sealed partial class MeController
         => RespondPaged(await Sender.Send(new ListMyProductsQuery(page, pageSize), ct));
 
     [HttpPost("products")]
+    [Consumes("application/json")]
     public async Task<IActionResult> AddProduct(AddProductCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command, ct), "PRODUCT_SAVED", StatusCodes.Status201Created);
 
+    /// <summary>
+    /// Add a product with the photo attached in the same request:
+    /// multipart/form-data with name, description, price, quantity and an
+    /// optional "image". The JSON endpoint above stays as-is. The file goes
+    /// through the same upload rules as POST /uploads (jpg/png/webp, up to
+    /// 10MB). Hidden from Swagger: an OpenAPI path holds one operation per
+    /// method.
+    /// </summary>
+    [HttpPost("products")]
+    [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> AddProductFromForm([FromForm] ProductForm form, CancellationToken ct)
+    {
+        var imagePublicId = form.ImagePublicId;
+        if (form.Image is not null && form.Image.Length > 0)
+        {
+            await using var stream = form.Image.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadFileCommand(stream, form.Image.FileName, "product_image"), ct);
+            if (uploaded.IsFailure) return Respond<ProductDto>(uploaded.Error);
+            imagePublicId = uploaded.Value.FileId;
+        }
+
+        var command = new AddProductCommand(
+            form.Name ?? string.Empty, form.Description, form.Price, form.Quantity, imagePublicId);
+        return Respond(await Sender.Send(command, ct), "PRODUCT_SAVED", StatusCodes.Status201Created);
+    }
+
     [HttpPut("products/{id:long}")]
+    [Consumes("application/json")]
     public async Task<IActionResult> UpdateProduct(long id, UpdateProductCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { Id = id }, ct), "PRODUCT_SAVED");
+
+    /// <summary>
+    /// Update a product with the photo attached in the same request:
+    /// multipart/form-data, same fields as <see cref="AddProductFromForm"/>.
+    /// The JSON endpoint above stays as-is. Hidden from Swagger.
+    /// </summary>
+    [HttpPut("products/{id:long}")]
+    [Consumes("multipart/form-data")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
+    public async Task<IActionResult> UpdateProductFromForm(long id, [FromForm] ProductForm form, CancellationToken ct)
+    {
+        var imagePublicId = form.ImagePublicId;
+        if (form.Image is not null && form.Image.Length > 0)
+        {
+            await using var stream = form.Image.OpenReadStream();
+            var uploaded = await Sender.Send(new UploadFileCommand(stream, form.Image.FileName, "product_image"), ct);
+            if (uploaded.IsFailure) return Respond<ProductDto>(uploaded.Error);
+            imagePublicId = uploaded.Value.FileId;
+        }
+
+        var command = new UpdateProductCommand(
+            id, form.Name ?? string.Empty, form.Description, form.Price, form.Quantity, imagePublicId);
+        return Respond(await Sender.Send(command, ct), "PRODUCT_SAVED");
+    }
 
     [HttpDelete("products/{id:long}")]
     public async Task<IActionResult> DeleteProduct(long id, CancellationToken ct)

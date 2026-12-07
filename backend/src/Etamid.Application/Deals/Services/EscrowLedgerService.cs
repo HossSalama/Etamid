@@ -213,6 +213,87 @@ public sealed class EscrowLedgerService(IApplicationDbContext db, IClock clock)
         return new DisputeExecutionLegs(sellerAmount, buyerAmount);
     }
 
+    /// <summary>
+    /// Executes a dispute decision opened AFTER the deal completed: the escrow hold is
+    /// already released, so the money moves wallet to wallet instead of out of escrow.
+    /// A full refund returns the whole amount to the buyer — the seller gives back what
+    /// he received (amount - fee) and the platform gives back the fee, so the buyer is
+    /// whole exactly like a pre-release refund. A partial split moves only the buyer's
+    /// share from the seller's wallet. A release to the seller moves nothing (handled
+    /// by the caller, which skips this staging). Stages everything; the caller saves.
+    /// The idempotency key makes a replayed execution fail instead of moving money twice.
+    /// </summary>
+    public async Task<Result<DisputeExecutionLegs>> StagePostReleaseDisputeExecutionAsync(
+        Deal deal, EscrowHold hold, DisputeResolution resolution, decimal sellerShare,
+        Wallet? sellerWallet, Wallet? buyerWallet, CreatedByType createdBy, CancellationToken ct)
+    {
+        var key = $"escrow-dispute-postrelease:{deal.Id}";
+        if (await db.LedgerTransactions.AnyAsync(t => t.IdempotencyKey == key, ct)) return DealErrors.EscrowNotHeld;
+
+        var fee = deal.FeeAmount ?? 0m;
+        var buyerShare = deal.Amount - sellerShare;
+
+        // What the seller's wallet gives up and what the buyer receives: on a full refund
+        // the seller gives back his net and the platform gives back the fee, so the buyer
+        // gets the whole amount; on a partial split only the buyer's share moves.
+        // The seller must still hold his part — otherwise the admin settles outside the system.
+        decimal sellerDebit;
+        decimal buyerCredit;
+        decimal revenueDebit;
+        switch (resolution)
+        {
+            case DisputeResolution.RefundBuyer:
+                sellerDebit = deal.Amount - fee;
+                buyerCredit = deal.Amount;
+                revenueDebit = fee;
+                break;
+            case DisputeResolution.Partial:
+                if (sellerShare <= fee || buyerShare <= 0) return DealErrors.AmountTooLow;
+                sellerDebit = buyerShare;
+                buyerCredit = buyerShare;
+                revenueDebit = 0m;
+                break;
+            default:
+                return Result.Failure<DisputeExecutionLegs>(Error.Validation("INVALID_VALUE", "resolution"));
+        }
+
+        if (sellerWallet is null || buyerWallet is null) return DealErrors.EscrowNotHeld;
+        if (sellerWallet.AvailableBalance < sellerDebit) return WalletErrors.InsufficientBalance;
+
+        var revenue = await GetPlatformAccountAsync(LedgerAccountType.PlatformRevenue, ct);
+
+        var lines = new List<PostingLine>
+        {
+            new(sellerWallet.LedgerAccountId, LedgerDirection.Debit, sellerDebit),
+            new(buyerWallet.LedgerAccountId, LedgerDirection.Credit, buyerCredit)
+        };
+        if (revenueDebit > 0) lines.Add(new PostingLine(revenue, LedgerDirection.Debit, revenueDebit));
+        var check = LedgerPosting.Validate(lines);
+        if (check.IsFailure) return Result.Failure<DisputeExecutionLegs>(check.Error);
+
+        var transaction = BuildTransaction(
+            LedgerTransactionType.EscrowRefund, deal.Id, hold.PaymentId, key,
+            $"Post-release dispute execution ({resolution}) for deal {deal.Id}", lines);
+        transaction.CreatedByType = createdBy;
+
+        // Wallet balances are projections of the ledger: committed entries + the
+        // movement staged here (a debit lowers the seller, a credit raises the buyer).
+        foreach (var wallet in new[] { sellerWallet, buyerWallet })
+        {
+            var committed = await db.LedgerEntries.AsNoTracking()
+                .Where(e => e.AccountId == wallet.LedgerAccountId)
+                .SumAsync(e => e.Direction == LedgerDirection.Credit ? e.Amount : -e.Amount, ct);
+            var delta = lines.Where(l => l.AccountId == wallet.LedgerAccountId)
+                .Sum(l => l.Direction == LedgerDirection.Credit ? l.Amount : -l.Amount);
+            var balanceAfter = committed + delta;
+            transaction.Entries.First(e => e.AccountId == wallet.LedgerAccountId).BalanceAfter = balanceAfter;
+            wallet.AvailableBalance = balanceAfter;
+        }
+
+        db.LedgerTransactions.Add(transaction);
+        return new DisputeExecutionLegs(0m, buyerCredit);
+    }
+
     private LedgerTransaction BuildTransaction(
         LedgerTransactionType type, long dealId, long paymentId, string key, string description, IReadOnlyList<PostingLine> lines)
     {
