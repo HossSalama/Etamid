@@ -414,4 +414,76 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         missing.StatusCode.Should().Be(HttpStatusCode.OK);
         ErrorCode(await Json(missing)).Should().Be("WALLET_WITHDRAWAL_NOT_FOUND");
     }
+
+    [Fact]
+    public async Task Deal_funded_from_wallet_balance()
+    {
+        // The buyer needs wallet money first: he sells a 1000 SAR deal and
+        // it is released, so his wallet holds 950 (1000 - 50 fee).
+        var funder = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, funder);
+        (await Post(funder.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var before = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
+        before.GetProperty("availableBalance").GetDecimal().Should().Be(950m);
+
+        // Now he buys a 500 SAR deal from someone else and funds it from
+        // the wallet: no gateway, no bank account anywhere in the path.
+        var seller = await NewUser();
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = funder.Phone, description = "iPhone in good condition",
+            amount = 500m, durationValue = 24, durationUnit = "hour", needShipping = false
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var dealId = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        (await Post(funder.Client, $"/api/v1/deals/{dealId}/accept", new { acceptTerms = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null, Key());
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+        var done = await Data(fund);
+        done.GetProperty("status").GetString().Should().Be("funded");
+        done.GetProperty("amount").GetDecimal().Should().Be(500m);
+
+        var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
+        deal.GetProperty("status").GetString().Should().Be("funded");
+
+        var after = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
+        after.GetProperty("availableBalance").GetDecimal().Should().Be(450m);
+        after.GetProperty("escrowHeld").GetDecimal().Should().Be(500m);
+
+        // Funding twice is refused: the deal is already funded.
+        var again = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null, Key());
+        ErrorCode(await Json(again)).Should().Be("DEAL_INVALID_STATE");
+    }
+
+    [Fact]
+    public async Task Deal_fund_from_wallet_insufficient_balance()
+    {
+        // Same 950 SAR wallet as above, but the deal costs more than it holds.
+        var funder = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, funder);
+        (await Post(funder.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = funder.Phone, description = "iPhone in good condition",
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var dealId = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        (await Post(funder.Client, $"/api/v1/deals/{dealId}/accept", new { acceptTerms = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null, Key());
+        ErrorCode(await Json(fund)).Should().Be("WALLET_INSUFFICIENT_BALANCE");
+
+        // The operation stopped: the deal is still waiting for funding and
+        // the wallet is untouched.
+        var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
+        deal.GetProperty("status").GetString().Should().Be("awaiting_funding");
+        var wallet = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
+        wallet.GetProperty("availableBalance").GetDecimal().Should().Be(950m);
+    }
 }

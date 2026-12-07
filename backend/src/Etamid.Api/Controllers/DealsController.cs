@@ -104,6 +104,16 @@ public sealed class DealsController : BaseApiController
     public async Task<IActionResult> Fund(long id, CancellationToken ct)
         => Respond(await Sender.Send(new FundDealCommand(id, IdempotencyKey), ct), "DEAL_FUNDING_STARTED");
 
+    /// <summary>
+    /// Fund a deal from the buyer's own wallet balance (the container, not
+    /// a bank account). The buyer must already have accepted the deal.
+    /// Same idempotency rules as /fund: one key per attempt, a retry never
+    /// charges twice.
+    /// </summary>
+    [HttpPost("{id:long}/fund-from-wallet")]
+    public async Task<IActionResult> FundFromWallet(long id, CancellationToken ct)
+        => Respond(await Sender.Send(new FundDealFromWalletCommand(id, IdempotencyKey), ct), "DEAL_FUNDED_FROM_WALLET");
+
     [HttpPost("{id:long}/deliver")]
     public async Task<IActionResult> Deliver(long id, CancellationToken ct)
         => Respond(await Sender.Send(new DeliverDealCommand(id), ct), "DEAL_DELIVERED");

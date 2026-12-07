@@ -106,6 +106,49 @@ public sealed class EscrowLedgerService(IApplicationDbContext db, IClock clock)
     }
 
     /// <summary>
+    /// Buyer's payment from his own wallet (the container, not a bank):
+    /// Dr buyer wallet / Cr PlatformEscrow, plus the escrow hold.
+    /// Idempotent per payment: a second call stages nothing.
+    /// The wallet balance is a projection of the ledger: committed entries
+    /// minus the debit staged here.
+    /// </summary>
+    public async Task<Result> StageWalletFundingAsync(Deal deal, Payment payment, Wallet wallet, CancellationToken ct)
+    {
+        var key = $"escrow-fund:{payment.Id}";
+        if (await db.LedgerTransactions.AnyAsync(t => t.IdempotencyKey == key, ct)) return Result.Success();
+
+        var escrow = await GetPlatformAccountAsync(LedgerAccountType.PlatformEscrow, ct);
+
+        var lines = EscrowPostings.WalletFunding(deal.Amount, wallet.LedgerAccountId, escrow);
+        if (lines.IsFailure) return lines.Error;
+
+        var transaction = BuildTransaction(
+            LedgerTransactionType.EscrowFunding, deal.Id, payment.Id, key, $"Escrow funding for deal {deal.Id} from wallet", lines.Value);
+
+        var committed = await db.LedgerEntries.AsNoTracking()
+            .Where(e => e.AccountId == wallet.LedgerAccountId)
+            .SumAsync(e => e.Direction == LedgerDirection.Credit ? e.Amount : -e.Amount, ct);
+        var balanceAfter = committed - deal.Amount;
+
+        transaction.Entries.First(e => e.AccountId == wallet.LedgerAccountId).BalanceAfter = balanceAfter;
+        wallet.AvailableBalance = balanceAfter;
+        db.LedgerTransactions.Add(transaction);
+
+        db.EscrowHolds.Add(new EscrowHold
+        {
+            DealId = deal.Id,
+            BuyerId = deal.BuyerId,
+            SellerId = deal.SellerId,
+            Amount = deal.Amount,
+            FeeAmount = deal.FeeAmount,
+            Status = EscrowStatus.Held,
+            PaymentId = payment.Id,
+            HeldAt = clock.UtcNow
+        });
+        return Result.Success();
+    }
+
+    /// <summary>
     /// Releases the hold to the seller: Dr PlatformEscrow (full amount) / Cr seller wallet (net) / Cr PlatformRevenue (fee).
     /// The seller's wallet must already exist (<see cref="GetOrCreateWalletAsync"/>).
     /// </summary>

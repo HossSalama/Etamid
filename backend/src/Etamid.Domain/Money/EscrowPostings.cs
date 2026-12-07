@@ -44,6 +44,22 @@ public static class EscrowPostings
     }
 
     /// <summary>
+    /// Buyer's money taken from his own wallet (the container, not a bank):
+    /// Dr buyer wallet / Cr PlatformEscrow (liability: funds held).
+    /// Same escrow hold as gateway funding — only the debit side differs.
+    /// </summary>
+    public static Result<IReadOnlyList<PostingLine>> WalletFunding(decimal amount, long buyerWalletAccountId, long platformEscrowAccountId)
+    {
+        IReadOnlyList<PostingLine> lines =
+        [
+            new(buyerWalletAccountId, LedgerDirection.Debit, amount),
+            new(platformEscrowAccountId, LedgerDirection.Credit, amount)
+        ];
+        var check = LedgerPosting.Validate(lines);
+        return check.IsFailure ? Result.Failure<IReadOnlyList<PostingLine>>(check.Error) : Result.Success(lines);
+    }
+
+    /// <summary>
     /// Release to the seller: Dr PlatformEscrow (close the hold, full amount) /
     /// Cr seller wallet (amount - fee) / Cr PlatformRevenue (fee). A zero fee writes no revenue line.
     /// </summary>

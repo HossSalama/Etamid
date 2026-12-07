@@ -68,6 +68,13 @@ export interface FundSession {
   redirectUrl: string;
 }
 
+/** Funding a deal from the buyer's own wallet balance (POST /deals/{id}/fund-from-wallet). */
+export interface WalletFund {
+  dealId: number;
+  status: string;
+  amount: number;
+}
+
 export interface LookupItem {
   id: number;
   code: string;
@@ -618,6 +625,16 @@ export class DealsService {
 
   fundDeal(id: number): Observable<ApiResponse<FundSession>> {
     return this.http.post<ApiResponse<FundSession>>(`${this.baseUrl}/deals/${id}/fund`, null, {
+      headers: { 'X-Idempotency-Key': this.createIdempotencyKey() },
+    });
+  }
+
+  /**
+   * Fund a deal from the buyer's own wallet balance (the container, not a
+   * bank account). The buyer must already have accepted the deal.
+   */
+  fundFromWallet(id: number): Observable<ApiResponse<WalletFund>> {
+    return this.http.post<ApiResponse<WalletFund>>(`${this.baseUrl}/deals/${id}/fund-from-wallet`, null, {
       headers: { 'X-Idempotency-Key': this.createIdempotencyKey() },
     });
   }

@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { DealsService, BankAccount, LookupItem } from '../../core/services/deals.service';
 import { LanguageService } from '../../core/services/language.service';
 import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
@@ -14,11 +14,11 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 @Component({
   selector: 'app-edit-bank-account',
   standalone: true,
-  imports: [BottomNavComponent],
+  imports: [RouterLink, BottomNavComponent],
   template: `
     <div class="edit-page" [attr.dir]="lang.isAr() ? 'rtl' : 'ltr'">
       <header class="page-head">
-        <button type="button" class="back-btn" (click)="goBack()" [attr.aria-label]="lang.t('back')">‹</button>
+        <a routerLink="/profile" class="back-btn" [attr.aria-label]="lang.t('back')">‹</a>
         <h1 class="page-title">{{ lang.t('profile_bank_edit_title') }}</h1>
         <span class="head-spacer"></span>
       </header>
@@ -99,7 +99,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
         <button type="submit" class="btn btn-black btn-wide" [disabled]="isSaving()">
           {{ isSaving() ? lang.t('profile_saving') : lang.t('profile_save') }}
         </button>
-        <button type="button" class="back-link" (click)="goBack()">{{ lang.t('profile_page_title') }} ‹</button>
+        <a routerLink="/profile" class="back-link">{{ lang.t('profile_page_title') }} ‹</a>
       </form>
 
       <app-bottom-nav activeNav="profile" />
@@ -134,7 +134,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       border: none;
       cursor: pointer;
       color: #eb5757;
-      font-family: inherit;
       font-size: 1.8rem;
       font-weight: 800;
       text-decoration: none;
@@ -324,11 +323,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
     }
 
     .back-link {
-      background: none;
-      border: none;
-      font: inherit;
-      cursor: pointer;
-      padding: 0;
       color: #eb5757;
       font-weight: 800;
       text-decoration: none;
@@ -343,16 +337,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 export class EditBankAccountComponent {
   protected readonly lang = inject(LanguageService);
   private readonly dealsApi = inject(DealsService);
-  private readonly router = inject(Router);
-  private readonly route = inject(ActivatedRoute);
-
-  /**
-   * Where to go after the account is saved. The accept-deal flow passes
-   * ?returnTo=/deals/:id/accept?autoAccept=1 so the deal is accepted by
-   * itself as soon as the account exists. Plain /profile otherwise.
-   * Only in-app paths are honoured (must start with '/').
-   */
-  private readonly returnTo: string | null = this.route.snapshot.queryParamMap.get('returnTo');
 
   protected readonly bankAccount = signal<BankAccount | null>(null);
   protected readonly banks = signal<LookupItem[]>([]);
@@ -423,26 +407,12 @@ export class EditBankAccountComponent {
         this.bankAccount.set(response.data);
         this.iban.set('');
         this.bankSaved.set(true);
-        // Came from the accept-deal flow: go straight back — the accept
-        // page accepts the deal by itself as soon as the account exists.
-        if (this.returnTo && this.returnTo.startsWith('/')) {
-          void this.router.navigateByUrl(this.returnTo);
-        }
       },
       error: () => {
         this.isSaving.set(false);
         this.bankError.set('bank_error_generic');
       },
     });
-  }
-
-  /** Back: to the page that sent the buyer here, or to /profile. */
-  protected goBack(): void {
-    if (this.returnTo && this.returnTo.startsWith('/')) {
-      void this.router.navigateByUrl(this.returnTo);
-    } else {
-      void this.router.navigate(['/profile']);
-    }
   }
 
   private bankErrorKey(code: string | undefined): string {

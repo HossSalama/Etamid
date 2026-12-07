@@ -102,6 +102,94 @@ public sealed class FundDealHandler(
     }
 }
 
+// ======================================================================= Fund from wallet (buyer's own wallet balance)
+// The deduction comes from the wallet container — never from a bank
+// account. The buyer must already have accepted: funding needs
+// AwaitingFunding, exactly like gateway funding.
+public sealed record FundDealFromWalletCommand(long DealId, string IdempotencyKey) : IRequest<Result<WalletFundDto>>;
+
+public sealed record WalletFundDto(long DealId, string Status, decimal Amount);
+
+public sealed class FundDealFromWalletValidator : AbstractValidator<FundDealFromWalletCommand>
+{
+    public FundDealFromWalletValidator() => RuleFor(x => x.IdempotencyKey).MustBeIdempotencyKey();
+}
+
+public sealed class FundDealFromWalletHandler(
+    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, EscrowLedgerService ledger, IdempotencyService idempotency, NotificationService notifications)
+    : IRequestHandler<FundDealFromWalletCommand, Result<WalletFundDto>>
+{
+    public async Task<Result<WalletFundDto>> Handle(FundDealFromWalletCommand r, CancellationToken ct)
+    {
+        if (currentUser.UserId is not { } userId) return CommonErrors.Unauthorized;
+
+        var requestHash = Hashing.Sha256Hex($"fund-from-wallet:{r.DealId}");
+        var replay = await idempotency.FindAsync(userId, r.IdempotencyKey, requestHash, ct);
+        if (replay.KeyReusedForOtherRequest) return DealErrors.IdempotencyKeyReused;
+        if (replay.IsReplay)
+        {
+            var replayed = JsonSerializer.Deserialize<WalletFundDto>(replay.ResponseBody!)!;
+            return replayed;
+        }
+
+        var deal = await db.Deals.FirstOrDefaultAsync(d => d.Id == r.DealId, ct);
+        if (deal is null || !deal.IsParticipant(userId)) return DealErrors.NotFound;
+        if (userId != deal.BuyerId) return DealErrors.NotAllowed;
+        if (deal.Status != DealStatus.AwaitingFunding) return DealErrors.InvalidState;
+        if (deal.ExpiresAt is { } expiresAt && clock.UtcNow > expiresAt) return DealErrors.FundingExpired;
+        if (!deal.IsContractIntact()) return DealErrors.ContractTampered;
+
+        var wallet = await db.Wallets.FirstOrDefaultAsync(w => w.UserId == userId, ct);
+        if (wallet is null || !wallet.Activated) return WalletErrors.NotActivated;
+
+        // Pending + approved withdrawals already earmark money that has not
+        // left the wallet yet, so they count against the balance together
+        // with this funding.
+        var earmarked = await db.WithdrawalRequests.AsNoTracking()
+            .Where(w => w.UserId == userId && (w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved))
+            .SumAsync(w => w.Amount, ct);
+        if (earmarked + deal.Amount > wallet.AvailableBalance) return WalletErrors.InsufficientBalance;
+
+        // The ledger transaction and the escrow hold reference the payment
+        // by its database id, so the payment row is saved first. If the
+        // funding save below then loses a concurrency race, the payment
+        // stays as a Succeeded row for a funded deal — the money itself
+        // is still posted exactly once (SaveGuardedAsync turns the lost
+        // race into a 409).
+        var payment = new Payment
+        {
+            PublicId = Guid.NewGuid(),
+            UserId = userId,
+            DealId = deal.Id,
+            Method = PaymentMethod.Wallet,
+            Amount = deal.Amount,
+            Currency = deal.Currency,
+            Status = PaymentStatus.Succeeded,
+            Provider = "wallet",
+            IdempotencyKey = Hashing.Sha256Hex($"{userId}:{r.IdempotencyKey}")
+        };
+        db.Payments.Add(payment);
+        await db.SaveChangesAsync(ct);
+
+        var funded = deal.MarkFunded(clock.UtcNow);
+        if (funded.IsFailure) return funded.Error;
+
+        var staged = await ledger.StageWalletFundingAsync(deal, payment, wallet, ct);
+        if (staged.IsFailure) return staged.Error;
+
+        notifications.Create(deal.SellerId, NotificationType.DealFunded,
+            "NOTIF_DEAL_FUNDED_TITLE", "NOTIF_DEAL_FUNDED_BODY", deal.Title, dealId: deal.Id);
+
+        var dto = new WalletFundDto(deal.Id, ApiNames.Of(deal.Status), deal.Amount);
+
+        idempotency.Stage(userId, r.IdempotencyKey, "POST /deals/{id}/fund-from-wallet", requestHash, 200, JsonSerializer.Serialize(dto));
+
+        var saved = await db.SaveGuardedAsync(ct);
+        if (saved.IsFailure) return saved.Error;
+        return dto;
+    }
+}
+
 // ======================================================================= Payment webhook (trusted, signed)
 public sealed record ProcessPaymentWebhookCommand(string RawBody, string? Signature) : IRequest<Result<WebhookResultDto>>;
 
