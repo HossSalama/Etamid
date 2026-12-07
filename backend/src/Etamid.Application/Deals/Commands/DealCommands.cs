@@ -296,8 +296,12 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
         // From here on nothing releases this money automatically: the deal is Disputed and the hold is frozen.
         var opened = deal.OpenDispute(userId, now);
         if (opened.IsFailure) return opened.Error;
-        if (hold is null || hold.Status != EscrowStatus.Held) return DealErrors.EscrowNotHeld;
-        hold.Status = EscrowStatus.FrozenDispute;
+        if (hold is null) return DealErrors.EscrowNotHeld;
+        // A dispute during inspection freezes the held escrow; a dispute opened after
+        // completion finds the hold already released (the money is with the seller),
+        // so there is nothing to freeze — the dispute is a claim on the seller's wallet.
+        if (hold.Status == EscrowStatus.Held) hold.Status = EscrowStatus.FrozenDispute;
+        else if (hold.Status != EscrowStatus.Released) return DealErrors.EscrowNotHeld;
 
         var dispute = new Dispute
         {

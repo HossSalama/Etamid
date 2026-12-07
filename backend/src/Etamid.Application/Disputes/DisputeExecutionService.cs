@@ -25,7 +25,11 @@ public sealed class DisputeExecutionService(IApplicationDbContext db, EscrowLedg
         if (!deal.IsContractIntact()) return DealErrors.ContractTampered;
 
         var hold = await db.EscrowHolds.FirstOrDefaultAsync(h => h.DealId == deal.Id, ct);
-        if (hold is null || hold.Status != EscrowStatus.FrozenDispute) return DealErrors.EscrowNotHeld;
+        if (hold is null || (hold.Status != EscrowStatus.FrozenDispute && hold.Status != EscrowStatus.Released))
+            return DealErrors.EscrowNotHeld;
+
+        // A dispute opened after completion finds the escrow already released.
+        var postRelease = hold.Status == EscrowStatus.Released;
 
         var now = clock.UtcNow;
         var fee = deal.FeeAmount ?? 0m;
@@ -52,13 +56,33 @@ public sealed class DisputeExecutionService(IApplicationDbContext db, EscrowLedg
         // Wallets are created first: those saves must not carry half-applied deal changes.
         Wallet? sellerWallet = null;
         Wallet? buyerWallet = null;
-        if (sellerShare > 0) sellerWallet = await ledger.GetOrCreateWalletAsync(deal.SellerId, ct);
+        // Post-release the seller wallet is needed even on a full refund (sellerShare 0):
+        // the refund is debited from it.
+        if (sellerShare > 0 || postRelease) sellerWallet = await ledger.GetOrCreateWalletAsync(deal.SellerId, ct);
         if (sellerShare < deal.Amount) buyerWallet = await ledger.GetOrCreateWalletAsync(deal.BuyerId, ct);
         await ledger.EnsurePlatformAccountsAsync(ct);
 
         var reason = resolution == DisputeResolution.RefundBuyer ? ReleaseReason.DisputeBuyer : ReleaseReason.DisputeSeller;
-        var staged = await ledger.StageDisputeExecutionAsync(
-            deal, hold, resolution, sellerShare, sellerWallet, buyerWallet, reason, createdBy, ct);
+
+        // A dispute opened after completion finds the escrow already released: the
+        // agreement executes wallet to wallet (the seller gives the money back),
+        // never out of the empty escrow hold. A release to the seller moves nothing —
+        // the seller already has the money, so there is no transaction to stage.
+        Result<DisputeExecutionLegs> staged;
+        if (postRelease && resolution == DisputeResolution.ReleaseSeller)
+        {
+            staged = new DisputeExecutionLegs(0m, 0m);
+        }
+        else if (postRelease)
+        {
+            staged = await ledger.StagePostReleaseDisputeExecutionAsync(
+                deal, hold, resolution, sellerShare, sellerWallet, buyerWallet, createdBy, ct);
+        }
+        else
+        {
+            staged = await ledger.StageDisputeExecutionAsync(
+                deal, hold, resolution, sellerShare, sellerWallet, buyerWallet, reason, createdBy, ct);
+        }
         if (staged.IsFailure) return staged.Error;
 
         var moved = resolution == DisputeResolution.RefundBuyer
@@ -68,7 +92,8 @@ public sealed class DisputeExecutionService(IApplicationDbContext db, EscrowLedg
 
         // A release to the seller is a successful deal for the seller — the same rule
         // as the normal release path (buyer confirmation and automatic release).
-        if (sellerShare > 0)
+        // Not for a post-release dispute: the release already counted the deal once.
+        if (!postRelease && sellerShare > 0)
         {
             var store = await db.StoreProfiles.FirstOrDefaultAsync(s => s.UserId == deal.SellerId, ct);
             if (store is null)

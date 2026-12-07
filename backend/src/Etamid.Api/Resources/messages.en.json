@@ -159,6 +159,7 @@
   "DEAL_FUNDING_EXPIRED": "The time to fund this deal has passed.",
   "DEAL_INSPECTION_NOT_ENDED": "The inspection period has not ended yet.",
   "DEAL_INSPECTION_ENDED": "The inspection period has ended, so a dispute can no longer be opened.",
+  "DEAL_DISPUTE_WINDOW_EXPIRED": "The 3-day window to open a dispute after the deal completed has ended.",
   "DEAL_CONTRACT_TAMPERED": "The deal's locked terms failed an integrity check. Please contact support.",
   "ESCROW_NOT_HELD": "There are no funds held in escrow for this deal.",
   "DEAL_SAME_PARTIES": "You cannot create a deal with yourself.",

@@ -270,13 +270,29 @@ public sealed class Deal : AuditableEntity<long>
         return Result.Success();
     }
 
-    /// <summary>Opens the dispute path; from this moment nothing may release the money automatically.</summary>
+    /// <summary>How long after a completed deal the buyer may still open a dispute (days from completion).</summary>
+    public const int PostCompletionDisputeWindowDays = 3;
+
+    /// <summary>
+    /// Opens the dispute path; from this moment nothing may release the money automatically.
+    /// During inspection the buyer disputes before the inspection deadline; after completion
+    /// the buyer has <see cref="PostCompletionDisputeWindowDays"/> days from <see cref="CompletedAt"/>
+    /// — the money is already with the seller, so the dispute no longer freezes escrow.
+    /// </summary>
     public Result OpenDispute(long actorId, DateTime now)
     {
         if (actorId != BuyerId && actorId != SellerId) return DealErrors.NotAllowed;
         if (IsDisputed || Status == DealStatus.Disputed) return DealErrors.Disputed;
-        if (Status != DealStatus.Inspection) return DealErrors.InvalidState;
-        if (InspectionEndsAt is not { } ends || now > ends) return DealErrors.InspectionEnded;
+        if (Status == DealStatus.Inspection)
+        {
+            if (InspectionEndsAt is not { } ends || now > ends) return DealErrors.InspectionEnded;
+        }
+        else if (Status == DealStatus.Released)
+        {
+            if (CompletedAt is not { } completed || now > completed.AddDays(PostCompletionDisputeWindowDays))
+                return DealErrors.DisputeWindowExpired;
+        }
+        else return DealErrors.InvalidState;
 
         IsDisputed = true;
         DisputedAt = now;
@@ -289,7 +305,9 @@ public sealed class Deal : AuditableEntity<long>
     {
         if (!IsDisputed || Status != DealStatus.Disputed) return DealErrors.InvalidState;
 
-        CompletedAt = now;
+        // A dispute opened after completion already has a CompletedAt: keep the original
+        // completion time instead of overwriting it with the resolution time.
+        CompletedAt ??= now;
         Move(DealStatus.Released, null, ActorType.Admin, null);
         return Result.Success();
     }

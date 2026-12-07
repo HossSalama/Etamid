@@ -181,13 +181,23 @@ public class DealDomainTests
     }
 
     [Fact]
-    public void Released_deal_accepts_no_further_actions()
+    public void Released_deal_accepts_a_dispute_within_3_days_but_nothing_else()
     {
         var deal = Inspecting();
         deal.ConfirmReceipt(Buyer, T0.AddHours(1));
         deal.ConfirmReceipt(Buyer, T0.AddHours(2)).IsFailure.Should().BeTrue();
-        deal.OpenDispute(Buyer, T0.AddHours(2)).IsFailure.Should().BeTrue();
         deal.AutoRelease(T0.AddDays(5)).IsFailure.Should().BeTrue();
+
+        // The post-completion dispute window: 3 days from completion.
+        deal.OpenDispute(Buyer, T0.AddHours(2)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Released_deal_refuses_a_dispute_after_3_days()
+    {
+        var deal = Inspecting();
+        deal.ConfirmReceipt(Buyer, T0.AddHours(1));
+        deal.OpenDispute(Buyer, T0.AddDays(4)).Error.Code.Should().Be("DEAL_DISPUTE_WINDOW_EXPIRED");
     }
 }
 
@@ -200,6 +210,7 @@ public class DealStateMachineTests
     [InlineData(DealStatus.InDelivery, DealStatus.Inspection)]
     [InlineData(DealStatus.Inspection, DealStatus.Released)]
     [InlineData(DealStatus.Inspection, DealStatus.Disputed)]
+    [InlineData(DealStatus.Released, DealStatus.Disputed)]
     [InlineData(DealStatus.PendingAcceptance, DealStatus.Rejected)]
     [InlineData(DealStatus.RefundPending, DealStatus.Refunded)]
     public void Legal_moves_are_allowed(DealStatus from, DealStatus to)
@@ -212,7 +223,6 @@ public class DealStateMachineTests
     [InlineData(DealStatus.Funded, DealStatus.Cancelled)]
     [InlineData(DealStatus.Funded, DealStatus.Expired)]
     [InlineData(DealStatus.Inspection, DealStatus.Cancelled)]
-    [InlineData(DealStatus.Released, DealStatus.Disputed)]
     [InlineData(DealStatus.Rejected, DealStatus.AwaitingFunding)]
     [InlineData(DealStatus.Refunded, DealStatus.Funded)]
     public void Illegal_moves_are_refused(DealStatus from, DealStatus to)
@@ -221,7 +231,8 @@ public class DealStateMachineTests
     [Fact]
     public void Terminal_states_have_no_exit()
     {
-        foreach (var s in new[] { DealStatus.Released, DealStatus.Rejected, DealStatus.Cancelled, DealStatus.Expired, DealStatus.Refunded })
+        // Released is not terminal anymore: within 3 days of completion it may go to Disputed.
+        foreach (var s in new[] { DealStatus.Rejected, DealStatus.Cancelled, DealStatus.Expired, DealStatus.Refunded })
             DealStateMachine.IsTerminal(s).Should().BeTrue();
     }
 }

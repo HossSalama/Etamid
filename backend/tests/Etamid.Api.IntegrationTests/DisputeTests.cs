@@ -117,6 +117,14 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         return id;
     }
 
+    private async Task<long> ReleasedDeal(Party buyer, Party seller, decimal amount = 1000m, int hours = 24)
+    {
+        var id = await InspectionDeal(buyer, seller, amount, hours);
+        var release = await Post(buyer.Client, $"/api/v1/deals/{id}/release", null, Key());
+        release.StatusCode.Should().Be(HttpStatusCode.OK, await release.Content.ReadAsStringAsync());
+        return id;
+    }
+
     private async Task<T> Db<T>(Func<IApplicationDbContext, Task<T>> work)
     {
         using var scope = factory.Services.CreateScope();
@@ -163,6 +171,13 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 
     private Task<int> DisputeTransactionCount(long dealId) => Db(db =>
         db.LedgerTransactions.AsNoTracking().CountAsync(t => t.DealId == dealId && t.IdempotencyKey == "escrow-dispute:" + dealId));
+
+    private Task<int> PostReleaseDisputeTransactionCount(long dealId) => Db(db =>
+        db.LedgerTransactions.AsNoTracking().CountAsync(t => t.DealId == dealId && t.IdempotencyKey == "escrow-dispute-postrelease:" + dealId));
+
+    private static async Task<IReadOnlyList<string>> AvailableActionsOf(Party who, long dealId)
+        => (await Data(await who.Client.GetAsync($"/api/v1/deals/{dealId}")))
+            .GetProperty("availableActions").EnumerateArray().Select(a => a.GetString()!).ToList();
 
     private static async Task<string> DealStatusOf(Party who, long dealId)
         => (await Data(await who.Client.GetAsync($"/api/v1/deals/{dealId}"))).GetProperty("status").GetString()!;
@@ -496,5 +511,135 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
             new { resolution = "ReleaseSeller", note = "Not an operator." });
         execute.StatusCode.Should().Be(HttpStatusCode.OK);
         ErrorCode(await Json(execute)).Should().Be("ADMIN_FORBIDDEN");
+    }
+
+    // ------------------------------------------------------------------ post-completion disputes (3-day window)
+
+    [Fact]
+    public async Task Buyer_opens_dispute_within_3_days_after_completion()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await ReleasedDeal(buyer, seller);
+
+        // The completed deal offers the dispute action to the buyer.
+        (await AvailableActionsOf(buyer, dealId)).Should().Contain("dispute");
+
+        var disputeId = await OpenDispute(buyer, dealId);
+        (await DealStatusOf(buyer, dealId)).Should().Be("disputed");
+
+        var detail = await Data(await buyer.Client.GetAsync($"/api/v1/deals/{dealId}/dispute"));
+        detail.GetProperty("id").GetInt64().Should().Be(disputeId);
+
+        // The escrow hold stays released: nothing was frozen — the money is with the seller.
+        (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(950m);
+        (await WalletBalanceOf(await UserIdOf(buyer.Phone))).Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task Buyer_cannot_open_dispute_more_than_3_days_after_completion()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await ReleasedDeal(buyer, seller);
+
+        try
+        {
+            factory.Clock.Advance(TimeSpan.FromDays(4));
+
+            // The button is gone too: no dispute action on the completed deal.
+            (await AvailableActionsOf(buyer, dealId)).Should().NotContain("dispute");
+
+            var late = await Post(buyer.Client, $"/api/v1/deals/{dealId}/dispute",
+                new { reasonId = DisputeReason, details = "Too late to dispute." });
+            late.StatusCode.Should().Be(HttpStatusCode.OK);
+            ErrorCode(await Json(late)).Should().Be("DEAL_DISPUTE_WINDOW_EXPIRED");
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+
+        (await DealStatusOf(buyer, dealId)).Should().Be("released");
+    }
+
+    [Fact]
+    public async Task Admin_execute_agreement_refund_after_completion_takes_money_back_from_seller_wallet()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await ReleasedDeal(buyer, seller);
+        await OpenDispute(buyer, dealId);
+
+        // The seller already has the release (amount - fee).
+        (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(950m);
+
+        var admin = await AdminOperator();
+        var disputeId = await DisputeIdOf(buyer, dealId);
+
+        var executed = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/execute-agreement",
+            new { resolution = "RefundBuyer", note = "The buyer and the seller agreed on a full refund." });
+        executed.StatusCode.Should().Be(HttpStatusCode.OK, await executed.Content.ReadAsStringAsync());
+        var execution = await Data(executed);
+        execution.GetProperty("resolution").GetString().Should().Be("refund_buyer");
+        execution.GetProperty("sellerAmount").GetDecimal().Should().Be(0m);
+        execution.GetProperty("buyerAmount").GetDecimal().Should().Be(1000m);
+        execution.GetProperty("feeAmount").GetDecimal().Should().Be(50m);
+        execution.GetProperty("dealStatus").GetString().Should().Be("refunded");
+
+        // The buyer is whole (full amount back, fee reversed); the seller's wallet is emptied.
+        (await WalletBalanceOf(await UserIdOf(buyer.Phone))).Should().Be(1000m);
+        (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(0m);
+        (await PostReleaseDisputeTransactionCount(dealId)).Should().Be(1);
+        (await DealStatusOf(buyer, dealId)).Should().Be("refunded");
+    }
+
+    [Fact]
+    public async Task Admin_execute_agreement_partial_after_completion_moves_only_buyer_share_from_seller()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await ReleasedDeal(buyer, seller);
+        await OpenDispute(buyer, dealId);
+
+        var admin = await AdminOperator();
+        var disputeId = await DisputeIdOf(buyer, dealId);
+
+        var executed = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/execute-agreement",
+            new { resolution = "Partial", sellerPercent = 60, note = "The parties agreed on a 60/40 split." });
+        executed.StatusCode.Should().Be(HttpStatusCode.OK, await executed.Content.ReadAsStringAsync());
+        var execution = await Data(executed);
+        execution.GetProperty("sellerAmount").GetDecimal().Should().Be(0m);
+        execution.GetProperty("buyerAmount").GetDecimal().Should().Be(400m);
+
+        // Same split as a pre-release partial: the seller keeps 550, the buyer gets 400.
+        (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(550m);
+        (await WalletBalanceOf(await UserIdOf(buyer.Phone))).Should().Be(400m);
+        (await PostReleaseDisputeTransactionCount(dealId)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Admin_execute_agreement_release_after_completion_moves_no_money()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await ReleasedDeal(buyer, seller);
+        await OpenDispute(buyer, dealId);
+
+        var admin = await AdminOperator();
+        var disputeId = await DisputeIdOf(buyer, dealId);
+
+        var executed = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/execute-agreement",
+            new { resolution = "ReleaseSeller", note = "The buyer and the seller agreed the seller keeps the amount." });
+        executed.StatusCode.Should().Be(HttpStatusCode.OK, await executed.Content.ReadAsStringAsync());
+        var execution = await Data(executed);
+        execution.GetProperty("sellerAmount").GetDecimal().Should().Be(0m);
+        execution.GetProperty("buyerAmount").GetDecimal().Should().Be(0m);
+        execution.GetProperty("dealStatus").GetString().Should().Be("released");
+
+        (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(950m);
+        (await WalletBalanceOf(await UserIdOf(buyer.Phone))).Should().Be(0m);
+        (await PostReleaseDisputeTransactionCount(dealId)).Should().Be(0);
+        (await DealStatusOf(buyer, dealId)).Should().Be("released");
     }
 }

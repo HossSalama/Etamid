@@ -20,6 +20,7 @@ public static class DealErrors
     public static readonly Error FundingExpired = Error.Conflict("DEAL_FUNDING_EXPIRED");
     public static readonly Error InspectionNotEnded = Error.Conflict("DEAL_INSPECTION_NOT_ENDED");
     public static readonly Error InspectionEnded = Error.Conflict("DEAL_INSPECTION_ENDED");
+    public static readonly Error DisputeWindowExpired = Error.Conflict("DEAL_DISPUTE_WINDOW_EXPIRED");
     public static readonly Error ContractTampered = Error.Failure("DEAL_CONTRACT_TAMPERED");
     public static readonly Error EscrowNotHeld = Error.Conflict("ESCROW_NOT_HELD");
 

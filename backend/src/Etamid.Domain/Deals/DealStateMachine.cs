@@ -15,7 +15,10 @@ public static class DealStateMachine
         [DealStatus.Inspection] = [DealStatus.Released, DealStatus.Disputed],
         [DealStatus.Disputed] = [DealStatus.Released, DealStatus.RefundPending],
         [DealStatus.RefundPending] = [DealStatus.Refunded],
-        [DealStatus.Released] = [],
+        // Released is terminal EXCEPT for the post-completion dispute window: within
+        // 3 days of completion the buyer may open a dispute, moving the deal back to
+        // Disputed (from where it returns to Released or RefundPending on resolution).
+        [DealStatus.Released] = [DealStatus.Disputed],
         [DealStatus.Rejected] = [],
         [DealStatus.Cancelled] = [],
         [DealStatus.Expired] = [],
