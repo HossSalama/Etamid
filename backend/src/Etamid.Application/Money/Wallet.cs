@@ -5,6 +5,7 @@ using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Common.Models;
 using Etamid.Application.Deals.Services;
+using Etamid.Application.Identity.Commands;
 using Etamid.Application.Notifications;
 using Etamid.Domain.Deals;
 using Etamid.Domain.Money;
@@ -147,8 +148,15 @@ public sealed class GetWalletTransactionsHandler(IApplicationDbContext db, ICurr
 }
 
 // ---------- POST /me/wallet/withdrawals ----------
+// The bank account can ride along with the withdrawal: when `bankAccount` is
+// sent it is saved first (same rules as PUT /me/bank-account — IBAN validated,
+// bank resolved, one account per user) and the withdrawal uses it; otherwise
+// the saved account is used, and without either the request is refused.
 
-public sealed record RequestWithdrawalCommand(decimal Amount, string? IdempotencyKey = null)
+public sealed record RequestWithdrawalCommand(
+    decimal Amount,
+    string? IdempotencyKey = null,
+    SaveBankAccountCommand? BankAccount = null)
     : IRequest<Result<WithdrawalDto>>;
 
 public sealed class RequestWithdrawalValidator : AbstractValidator<RequestWithdrawalCommand>
@@ -160,10 +168,13 @@ public sealed class RequestWithdrawalValidator : AbstractValidator<RequestWithdr
             .LessThanOrEqualTo(10_000_000m).WithErrorCode("INVALID_VALUE")
             .Must(a => decimal.Round(a, 2) == a).WithErrorCode("INVALID_VALUE");
         RuleFor(x => x.IdempotencyKey).MaximumLength(100).WithErrorCode("TOO_LONG");
+        RuleFor(x => x.BankAccount)
+            .SetValidator(new SaveBankAccountValidator())
+            .When(x => x.BankAccount is not null);
     }
 }
 
-public sealed class RequestWithdrawalHandler(IApplicationDbContext db, ICurrentUser currentUser, NotificationService notifications)
+public sealed class RequestWithdrawalHandler(IApplicationDbContext db, ICurrentUser currentUser, NotificationService notifications, ISender sender)
     : IRequestHandler<RequestWithdrawalCommand, Result<WithdrawalDto>>
 {
     public async Task<Result<WithdrawalDto>> Handle(RequestWithdrawalCommand r, CancellationToken ct)
@@ -182,8 +193,11 @@ public sealed class RequestWithdrawalHandler(IApplicationDbContext db, ICurrentU
             .FirstOrDefaultAsync(w => w.UserId == userId && w.IdempotencyKey == idempotencyKey, ct);
         if (replayed is not null) return Result.Success(WalletQueries.ToDto(replayed));
 
+        // Without an inline account, a saved one is required — checked before the
+        // balance, as before, so a user with no account and no balance still gets
+        // WALLET_BANK_ACCOUNT_REQUIRED.
         var bank = await db.BankAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.UserId == userId, ct);
-        if (bank is null) return WalletErrors.BankAccountRequired;
+        if (r.BankAccount is null && bank is null) return WalletErrors.BankAccountRequired;
 
         // Pending + approved requests already earmark money that has not left
         // the wallet yet, so they count against the balance together with this one.
@@ -191,6 +205,17 @@ public sealed class RequestWithdrawalHandler(IApplicationDbContext db, ICurrentU
             .Where(w => w.UserId == userId && (w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved))
             .SumAsync(w => w.Amount, ct);
         if (earmarked + r.Amount > wallet.AvailableBalance) return WalletErrors.InsufficientBalance;
+
+        // Inline account: save it now (upsert, same as PUT /me/bank-account) and
+        // use it. The balance was already checked, so a refused withdrawal never
+        // saves an account.
+        if (r.BankAccount is not null)
+        {
+            var saved = await sender.Send(r.BankAccount, ct);
+            if (saved.IsFailure) return saved.Error;
+            bank = await db.BankAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.UserId == userId, ct);
+            if (bank is null) return WalletErrors.BankAccountRequired;
+        }
 
         var request = new WithdrawalRequest
         {

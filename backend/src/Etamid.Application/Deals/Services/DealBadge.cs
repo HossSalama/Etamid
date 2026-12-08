@@ -9,9 +9,12 @@ namespace Etamid.Application.Deals.Services;
 public sealed record DealBadgeDto(string Text, string Color, int RemainingSeconds);
 
 /// <summary>
-/// Computes the badge from the deal's active deadline. The deadline depends on
-/// the status: accepting → RespondDeadlineAt, funding → ExpiresAt, inspection →
-/// InspectionEndsAt. Every other status has no running clock, so no badge.
+/// Computes the badge from the execution duration the seller entered, not
+/// from a step deadline: while the deal is being set up (accepting, funding)
+/// the badge shows the full duration — a 30-day deal reads "30 days left"
+/// however long it has been waiting. During inspection the duration runs
+/// down from delivery, so the badge counts InspectionEndsAt live. Every
+/// other status has no running clock, so no badge.
 /// </summary>
 public static class DealBadge
 {
@@ -19,46 +22,45 @@ public static class DealBadge
     private static readonly TimeSpan RedWithin = TimeSpan.FromHours(6);
 
     public static DealBadgeDto? For(
-        DealStatus status, DateTime respondDeadlineAt, DateTime? expiresAt, DateTime? inspectionEndsAt, DateTime now)
+        DealStatus status, TimeSpan duration, DateTime? inspectionEndsAt, DateTime now)
     {
-        DateTime? deadline = status switch
+        TimeSpan? remaining = status switch
         {
-            DealStatus.PendingAcceptance => respondDeadlineAt,
-            DealStatus.AwaitingFunding => expiresAt,
-            DealStatus.Inspection => inspectionEndsAt,
+            DealStatus.PendingAcceptance => duration,
+            DealStatus.AwaitingFunding => duration,
+            DealStatus.Inspection => inspectionEndsAt is { } ends ? ends - now : null,
             _ => null
         };
-        if (deadline is null) return null;
-
-        var remaining = deadline.Value - now;
+        if (remaining is null) return null;
 
         // The clock ran out but the status still has an active deadline (e.g. the
         // maintenance worker has not expired it yet): show a spent badge, not a
         // negative countdown.
-        if (remaining <= TimeSpan.Zero) return new DealBadgeDto("Expired", "grey", 0);
+        if (remaining.Value <= TimeSpan.Zero) return new DealBadgeDto("Expired", "grey", 0);
+        var left = remaining.Value;
 
         // Ceiling, so the count never shows a smaller unit than the time left.
-        var remainingSeconds = (int)Math.Ceiling(remaining.TotalSeconds);
-        var color = remaining > YellowWithin ? "green" : remaining > RedWithin ? "yellow" : "red";
+        var remainingSeconds = (int)Math.Ceiling(left.TotalSeconds);
+        var color = left > YellowWithin ? "green" : left > RedWithin ? "yellow" : "red";
 
         // Text: whole days while a day or more is left, whole hours below a day,
         // whole minutes below an hour. Hours/minutes use ceiling so the badge never
         // says "0 minutes left" (or "0 hours left") while seconds still remain.
         // Singular units use the singular word ("1 day left", not "1 days left").
         string text;
-        if (remaining >= TimeSpan.FromDays(1))
+        if (left >= TimeSpan.FromDays(1))
         {
-            var days = (int)Math.Floor(remaining.TotalDays);
+            var days = (int)Math.Floor(left.TotalDays);
             text = days == 1 ? "1 day left" : $"{days} days left";
         }
-        else if (remaining >= TimeSpan.FromHours(1))
+        else if (left >= TimeSpan.FromHours(1))
         {
-            var hours = (int)Math.Ceiling(remaining.TotalHours);
+            var hours = (int)Math.Ceiling(left.TotalHours);
             text = hours == 1 ? "1 hour left" : $"{hours} hours left";
         }
         else
         {
-            var minutes = (int)Math.Ceiling(remaining.TotalMinutes);
+            var minutes = (int)Math.Ceiling(left.TotalMinutes);
             text = minutes == 1 ? "1 minute left" : $"{minutes} minutes left";
         }
 

@@ -1,3 +1,4 @@
+using Etamid.Application.Common;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Common.Models;
@@ -14,8 +15,9 @@ namespace Etamid.Application.Dashboard;
 /// <summary>
 /// Everything the mobile home screen shows, in one call: the user, the wallet
 /// (same shape as GET /me/wallet) and the active deals (same shape as
-/// GET /deals). Active = the New + InProgress tabs: anything not yet
-/// Released / Rejected / Cancelled / Expired / Refunded.
+/// GET /deals). Active = everything the buyer already accepted:
+/// AwaitingFunding + InProgress. A deal still waiting for acceptance
+/// (PendingAcceptance) is NOT active — it shows nowhere until the buyer accepts.
 /// </summary>
 public sealed record HomeDto(
     HomeUserDto User,
@@ -44,7 +46,9 @@ public sealed class GetHomeHandler(
         var wallet = await db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == userId, ct);
         var walletDto = await WalletQueries.BuildDtoAsync(db, userId, wallet, ct);
 
-        var activeStatuses = DealActions.StatusesOf(DealCategory.New)
+        // Active only once the buyer accepted: AwaitingFunding + InProgress.
+        // PendingAcceptance (created, buyer hasn't accepted yet) is not active.
+        var activeStatuses = new[] { DealStatus.AwaitingFunding }
             .Concat(DealActions.StatusesOf(DealCategory.InProgress))
             .ToArray();
         var baseQuery = db.Deals.AsNoTracking()
@@ -59,7 +63,7 @@ public sealed class GetHomeHandler(
         var otherIds = deals.Select(d => d.BuyerId == userId ? d.SellerId : d.BuyerId).Distinct().ToList();
         var others = await db.Users.AsNoTracking()
             .Where(u => otherIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.Name, u.Code })
+            .Select(u => new { u.Id, u.Name, u.Code, u.AvatarFileId, u.PhoneNormalized })
             .ToDictionaryAsync(u => u.Id, ct);
 
         var stores = otherIds.Count == 0
@@ -79,7 +83,9 @@ public sealed class GetHomeHandler(
             .Select(x => x.DealId)
             .ToHashSetAsync(ct);
 
-        var imageFileIds = deals.Where(d => d.ImageFileId is not null).Select(d => d.ImageFileId!.Value).Distinct().ToList();
+        var imageFileIds = deals.Where(d => d.ImageFileId is not null).Select(d => d.ImageFileId!.Value)
+            .Concat(others.Values.Where(o => o.AvatarFileId is not null).Select(o => o.AvatarFileId!.Value))
+            .Distinct().ToList();
         var imageFiles = imageFileIds.Count == 0
             ? new Dictionary<long, Domain.Files.StoredFile>()
             : await db.Files.AsNoTracking().Where(f => imageFileIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
@@ -103,6 +109,9 @@ public sealed class GetHomeHandler(
             string? imageUrl = null;
             if (d.ImageFileId is { } imageFileId && imageFiles.TryGetValue(imageFileId, out var imageFile))
                 imageUrl = files.Resolve(imageFile);
+            string? counterpartyAvatarUrl = null;
+            if (other?.AvatarFileId is { } avatarFileId && imageFiles.TryGetValue(avatarFileId, out var avatarFile))
+                counterpartyAvatarUrl = files.Resolve(avatarFile);
             companies.TryGetValue(d.ShippingCompanyId ?? -1, out var company);
             var addressText = d.ShippingAddressSnapshot;
             if (addressText is null && d.ShippingAddressId is { } addressId
@@ -114,9 +123,13 @@ public sealed class GetHomeHandler(
                 d.CreatedAt, DealActions.For(d, userId, now, pendingEdit, ratedDealIds.Contains(d.Id)), imageUrl,
                 d.NeedShipping, company?.NameAr, company?.NameEn, addressText,
                 otherId,
-                DealBadge.For(d.Status, d.RespondDeadlineAt, d.ExpiresAt, d.InspectionEndsAt, now),
+                DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
                 store?.StoreName,
-                d.Description);
+                d.Description,
+                counterpartyAvatarUrl, other?.PhoneNormalized,
+                d.DealDetails, d.DurationValue, ApiNames.Of(d.DurationUnit),
+                company is null ? null : LanguageHelper.Pick(company.NameAr, company.NameEn),
+                d.PaymentMethodCode);
         }).ToList();
 
         return Result.Success(new HomeDto(user, walletDto, items, total));

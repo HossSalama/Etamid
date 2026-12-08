@@ -165,6 +165,9 @@ public sealed class Deal : AuditableEntity<long>
         return Result.Success();
     }
 
+    /// <summary>The payment method the buyer picked at accept (apple_pay / mada / wallet / card). Null until chosen; funding from the wallet overwrites it with "wallet".</summary>
+    public void SetPaymentMethodCode(string code) => PaymentMethodCode = code;
+
     public Result Reject(long actorId, long? reasonId, string? note, DateTime now)
     {
         if (actorId != BuyerId) return DealErrors.NotAllowed;
