@@ -131,7 +131,7 @@ public sealed class AddAddressValidator : AbstractValidator<AddAddressCommand>
     }
 }
 
-public sealed class AddAddressHandler(IApplicationDbContext db, ICurrentUser currentUser)
+public sealed class AddAddressHandler(IApplicationDbContext db, ICurrentUser currentUser, IClock clock)
     : IRequestHandler<AddAddressCommand, Result<AddressDto>>
 {
     public async Task<Result<AddressDto>> Handle(AddAddressCommand c, CancellationToken ct)
@@ -139,7 +139,18 @@ public sealed class AddAddressHandler(IApplicationDbContext db, ICurrentUser cur
         if (currentUser.UserId is not { } userId) return CommonErrors.Unauthorized;
 
         var existing = await db.Addresses.Where(a => a.UserId == userId).CountAsync(ct);
-        if (existing >= AddressMapper.MaxPerUser) return Error.Validation("ADDRESS_LIMIT_REACHED");
+        if (existing >= AddressMapper.MaxPerUser)
+        {
+            // Override: the list is full, so the oldest saved address that is
+            // not the default is retired (the same soft delete as
+            // DELETE /me/addresses/{id}) to make room for the new one. The
+            // default address is never replaced.
+            var oldest = await db.Addresses.Where(a => a.UserId == userId && !a.IsDefault)
+                .OrderBy(a => a.Id)
+                .FirstOrDefaultAsync(ct);
+            if (oldest is null) return Error.Validation("ADDRESS_LIMIT_REACHED");
+            oldest.DeletedAt = clock.UtcNow;
+        }
 
         var (recipientName, recipientPhone, city) = await AddressMapper.ResolveRecipientAsync(db, userId, c.RecipientName, c.RecipientPhone, c.City, ct);
         var address = new Address { UserId = userId, IsDefault = existing == 0 };

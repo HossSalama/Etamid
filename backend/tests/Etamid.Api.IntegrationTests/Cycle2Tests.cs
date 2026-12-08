@@ -353,14 +353,30 @@ public class Cycle2Tests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     }
 
     [Fact]
-    public async Task Address_limit_is_ten()
+    public async Task Eleventh_address_overrides_the_oldest_non_default()
     {
         var client = await SignedInClient();
+        var ids = new long[10];
         for (var i = 0; i < 10; i++)
-            (await client.PostAsJsonAsync("/api/v1/me/addresses", Address())).StatusCode.Should().Be(HttpStatusCode.Created);
+        {
+            var r = await client.PostAsJsonAsync("/api/v1/me/addresses", Address());
+            r.StatusCode.Should().Be(HttpStatusCode.Created);
+            ids[i] = (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
+        }
 
+        // The list is full: the 11th address no longer fails — it replaces the
+        // oldest saved address that is not the default.
         var eleventh = await client.PostAsJsonAsync("/api/v1/me/addresses", Address());
-        eleventh.StatusCode.Should().Be(HttpStatusCode.OK);
-        Code(await Json(eleventh)).Should().Be("ADDRESS_LIMIT_REACHED");
+        eleventh.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var list = (await Json(await client.GetAsync("/api/v1/me/addresses"))).GetProperty("data");
+        list.GetArrayLength().Should().Be(10);
+        var remaining = new List<long>();
+        foreach (var a in list.EnumerateArray()) remaining.Add(a.GetProperty("id").GetInt64());
+        remaining.Should().NotContain(ids[1]);   // oldest non-default is gone
+        remaining.Should().Contain(ids[0]);      // the default is never replaced
+
+        var def = (await Json(await client.GetAsync("/api/v1/me/addresses/default"))).GetProperty("data");
+        def.GetProperty("id").GetInt64().Should().Be(ids[0]);
     }
 }
