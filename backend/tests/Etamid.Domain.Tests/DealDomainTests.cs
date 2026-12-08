@@ -16,8 +16,8 @@ public class DealDomainTests
     {
         var deal = NewDeal();
         deal.Accept(Buyer, 50m, T0, TimeSpan.FromHours(48)).IsSuccess.Should().BeTrue();
+        // Funding starts inspection right away: no deliver step anymore.
         deal.MarkFunded(T0).IsSuccess.Should().BeTrue();
-        deal.Deliver(Seller, T0).IsSuccess.Should().BeTrue();
         return deal;
     }
 
@@ -110,28 +110,22 @@ public class DealDomainTests
         funded.Expire(T0.AddDays(30)).IsFailure.Should().BeTrue();
     }
 
-    // ---------------------------------------------------------------- delivery / inspection / release
+    // ---------------------------------------------------------------- inspection / release
     [Fact]
-    public void Deliver_starts_the_inspection_clock()
+    public void Funding_starts_the_inspection_clock()
     {
-        var deal = Inspecting();
+        var deal = NewDeal();
+        deal.Accept(Buyer, 50m, T0, TimeSpan.FromHours(48)).IsSuccess.Should().BeTrue();
+        deal.MarkFunded(T0).IsSuccess.Should().BeTrue();
+
         deal.Status.Should().Be(DealStatus.Inspection);
         deal.InspectionEndsAt.Should().Be(T0.AddHours(24));
         deal.History.Select(h => h.ToStatus).Should().ContainInOrder(
-            "PendingAcceptance", "AwaitingFunding", "Funded", "InDelivery", "Inspection");
-    }
+            "PendingAcceptance", "AwaitingFunding", "Inspection");
 
-    [Fact]
-    public void Deliver_requires_funding_and_the_seller()
-    {
-        var unfunded = NewDeal();
-        unfunded.Accept(Buyer, 50m, T0, TimeSpan.FromHours(48));
-        unfunded.Deliver(Seller, T0).Error.Code.Should().Be("DEAL_INVALID_STATE");
-
-        var funded = NewDeal();
-        funded.Accept(Buyer, 50m, T0, TimeSpan.FromHours(48));
-        funded.MarkFunded(T0);
-        funded.Deliver(Buyer, T0).Error.Code.Should().Be("DEAL_ACTION_NOT_ALLOWED");
+        // And the buyer can confirm receipt right away — no delivery to wait for.
+        deal.ConfirmReceipt(Buyer, T0).IsSuccess.Should().BeTrue();
+        deal.Status.Should().Be(DealStatus.Released);
     }
 
     [Fact]
@@ -174,10 +168,12 @@ public class DealDomainTests
         Inspecting().OpenDispute(Stranger, T0).Error.Code.Should().Be("DEAL_ACTION_NOT_ALLOWED");
         Inspecting().OpenDispute(Buyer, T0.AddHours(25)).Error.Code.Should().Be("DEAL_INSPECTION_ENDED");
 
+        // Funding starts inspection right away, so a just-funded deal CAN be disputed.
         var funded = NewDeal();
         funded.Accept(Buyer, 50m, T0, TimeSpan.FromHours(48));
         funded.MarkFunded(T0);
-        funded.OpenDispute(Buyer, T0).Error.Code.Should().Be("DEAL_INVALID_STATE");
+        funded.Status.Should().Be(DealStatus.Inspection);
+        funded.OpenDispute(Buyer, T0).IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -205,9 +201,7 @@ public class DealStateMachineTests
 {
     [Theory]
     [InlineData(DealStatus.PendingAcceptance, DealStatus.AwaitingFunding)]
-    [InlineData(DealStatus.AwaitingFunding, DealStatus.Funded)]
-    [InlineData(DealStatus.Funded, DealStatus.InDelivery)]
-    [InlineData(DealStatus.InDelivery, DealStatus.Inspection)]
+    [InlineData(DealStatus.AwaitingFunding, DealStatus.Inspection)]
     [InlineData(DealStatus.Inspection, DealStatus.Released)]
     [InlineData(DealStatus.Inspection, DealStatus.Disputed)]
     [InlineData(DealStatus.Released, DealStatus.Disputed)]
@@ -218,6 +212,7 @@ public class DealStateMachineTests
 
     [Theory]
     [InlineData(DealStatus.PendingAcceptance, DealStatus.Funded)]
+    [InlineData(DealStatus.AwaitingFunding, DealStatus.Funded)]
     [InlineData(DealStatus.AwaitingFunding, DealStatus.Released)]
     [InlineData(DealStatus.Funded, DealStatus.Released)]
     [InlineData(DealStatus.Funded, DealStatus.Cancelled)]

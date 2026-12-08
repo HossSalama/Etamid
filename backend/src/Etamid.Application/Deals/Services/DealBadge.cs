@@ -10,12 +10,14 @@ public sealed record DealBadgeDto(string Text, string Color, int RemainingSecond
 
 /// <summary>
 /// Computes the badge from the execution duration the seller entered, not
-/// from a step deadline: while the deal is running (accepting, funding,
-/// funded, in delivery) the badge shows the full duration — a 30-day deal
-/// reads "30 days left" however long it has been waiting. During inspection
-/// the duration runs down from delivery, so the badge counts
-/// InspectionEndsAt live. Every other status has no running clock, so no
-/// badge (disputed and refund-pending are frozen; released and beyond are done).
+/// from a step deadline: while the deal is waiting (accepting, funding) the
+/// badge shows the full duration — a 30-day deal reads "30 days left"
+/// however long it has been waiting. During inspection the duration runs
+/// down from funding, so the badge counts InspectionEndsAt live. Every
+/// other status has no running clock, so no badge (disputed and
+/// refund-pending are frozen; released and beyond are done). The Funded /
+/// InDelivery branches below are kept for old rows only: since the deliver
+/// step was removed (Dec 2026) funding moves a deal straight to Inspection.
 /// </summary>
 public static class DealBadge
 {

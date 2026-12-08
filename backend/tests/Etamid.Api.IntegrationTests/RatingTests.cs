@@ -84,7 +84,6 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         };
         webhook.Headers.Add("X-Signature", HmacWebhookSignatureVerifier.Sign(EtamidFactory.WebhookSecret, body));
         (await _anon.SendAsync(webhook)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
         var release = await Post(buyer.Client, $"/api/v1/deals/{id}/release", null, Key());
         release.StatusCode.Should().Be(HttpStatusCode.OK, await release.Content.ReadAsStringAsync());
         (await Json(release)).GetProperty("data").GetProperty("status").GetString().Should().Be("released");
@@ -105,7 +104,6 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         };
         webhook.Headers.Add("X-Signature", HmacWebhookSignatureVerifier.Sign(EtamidFactory.WebhookSecret, body));
         (await _anon.SendAsync(webhook)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
         return id;
     }
 

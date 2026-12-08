@@ -152,7 +152,6 @@ public class AdminDashboardTests(EtamidFactory factory) : IClassFixture<EtamidFa
         var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund", null, Key());
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
         await SendWebhook((await Data(fund)).GetProperty("providerPaymentId").GetString()!, 500m);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
         return (buyer, seller, id);
     }
 

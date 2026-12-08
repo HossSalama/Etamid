@@ -107,7 +107,7 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
         (await _anon.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
-    /// <summary>A deal funded and delivered, so it sits in inspection (amount 1000).</summary>
+    /// <summary>A deal funded, so it sits in inspection (amount 1000).</summary>
     private async Task<(Party Buyer, Party Seller, long DealId)> InspectionDeal()
     {
         var buyer = await NewUser();
@@ -124,7 +124,6 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
         var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund", null, Key());
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
         await SendWebhook((await Data(fund)).GetProperty("providerPaymentId").GetString()!, 1000m);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
         return (buyer, seller, id);
     }
 

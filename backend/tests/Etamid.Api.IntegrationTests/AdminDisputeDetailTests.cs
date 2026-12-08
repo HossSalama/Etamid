@@ -112,7 +112,6 @@ public class AdminDisputeDetailTests(EtamidFactory factory) : IClassFixture<Etam
         await Accept(buyer, id);
         var providerPaymentId = await StartFunding(buyer, id);
         (await SendWebhook("evt_" + Key(), "payment.succeeded", providerPaymentId, 1000m)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
         return id;
     }
 

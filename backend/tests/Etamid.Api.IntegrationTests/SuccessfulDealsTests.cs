@@ -88,11 +88,8 @@ public class SuccessfulDealsTests(EtamidFactory factory) : IClassFixture<EtamidF
     }
 
     private async Task<long> InspectionDeal(Party buyer, Party seller)
-    {
-        var id = await FundedDeal(buyer, seller);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
-        return id;
-    }
+        // Funding already puts the deal in inspection: no deliver step anymore.
+        => await FundedDeal(buyer, seller);
 
     private async Task<long> ReleasedDeal(Party buyer, Party seller, string? key = null)
     {

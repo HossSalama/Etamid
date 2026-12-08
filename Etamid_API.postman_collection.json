@@ -2682,7 +2682,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"username\": \"Nada Alsharawi\",\n  \"email\": \"nada.new@example.com\"\n}",
+                  "raw": "{\n  \"username\": \"Nada Alsharawi\",\n  \"phone\": \"0562341234\",\n  \"email\": \"nada.new@example.com\",\n  \"currentPassword\": \"Pass#123\",\n  \"newPassword\": \"NewPass#456\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -2700,7 +2700,7 @@
                     "me"
                   ]
                 },
-                "description": "## Update Profile\n\n**Requires authentication.**\n\n### Request Fields\n| Field | Type | Required | Rules |\n|---|---|---|---|\n| username | string | No | Max 150 chars |\n| email | string | No | Valid email, unique |\n\n### Business Rules\n- Changing the phone number is not supported here."
+                "description": "## Update Profile\n\n**Requires authentication.**\n\n### Request Fields\n| Field | Type | Required | Rules |\n|---|---|---|---|\n| username | string | No | Max 150 chars |\n| email | string | No | Valid email, unique |\n| phone | string | No | Saudi mobile (05XXXXXXXX / +9665XXXXXXXX), unique |\n\n### Business Rules\n- Changing the phone changes the login number: sign in with the new one afterwards. The new number starts unverified (`phoneVerified=false`); `phoneChanged` in the response tells you it happened.\n- Phone already used by another account: `PHONE_EXISTS`. Not a Saudi mobile: `INVALID_PHONE`.\n- Changing the email makes the new address unverified and sends a code (see `emailVerificationRequired`)\n\n### Password (optional)\n| Field | Type | Rules |\n|---|---|---|\n| currentPassword | string | Required with newPassword; wrong = `WRONG_PASSWORD` |\n| newPassword | string | Required with currentPassword; `WEAK_PASSWORD`, `PASSWORD_SAME_AS_CURRENT` |\n\nAny error rejects the whole save. On success `passwordChanged=true` and other devices are signed out. Remove both fields to keep the password."
               },
               "response": [
                 {
@@ -2719,7 +2719,7 @@
                     ],
                     "body": {
                       "mode": "raw",
-                      "raw": "{\n  \"username\": \"Nada Alsharawi\",\n  \"email\": \"nada.new@example.com\"\n}",
+                      "raw": "{\n  \"username\": \"Nada Alsharawi\",\n  \"phone\": \"0562341234\",\n  \"email\": \"nada.new@example.com\"\n}",
                       "options": {
                         "raw": {
                           "language": "json"
@@ -2737,7 +2737,7 @@
                         "me"
                       ]
                     },
-                    "description": "## Update Profile\n\n**Requires authentication.**\n\n### Request Fields\n| Field | Type | Required | Rules |\n|---|---|---|---|\n| username | string | No | Max 150 chars |\n| email | string | No | Valid email, unique |\n\n### Business Rules\n- Changing the phone number is not supported here."
+                    "description": "## Update Profile\n\n**Requires authentication.**\n\n### Request Fields\n| Field | Type | Required | Rules |\n|---|---|---|---|\n| username | string | No | Max 150 chars |\n| email | string | No | Valid email, unique |\n| phone | string | No | Saudi mobile (05XXXXXXXX / +9665XXXXXXXX), unique |\n\n### Business Rules\n- Changing the phone changes the login number: sign in with the new one afterwards. The new number starts unverified (`phoneVerified=false`); `phoneChanged` in the response tells you it happened.\n- Phone already used by another account: `PHONE_EXISTS`. Not a Saudi mobile: `INVALID_PHONE`.\n- Changing the email makes the new address unverified and sends a code (see `emailVerificationRequired`)"
                   },
                   "status": "OK",
                   "code": 200,
@@ -2767,7 +2767,7 @@
                     ],
                     "body": {
                       "mode": "raw",
-                      "raw": "{\n  \"username\": \"Nada Alsharawi\",\n  \"email\": \"nada.new@example.com\"\n}",
+                      "raw": "{\n  \"username\": \"Nada Alsharawi\",\n  \"phone\": \"0562341234\",\n  \"email\": \"nada.new@example.com\"\n}",
                       "options": {
                         "raw": {
                           "language": "json"
@@ -2785,7 +2785,7 @@
                         "me"
                       ]
                     },
-                    "description": "## Update Profile\n\n**Requires authentication.**\n\n### Request Fields\n| Field | Type | Required | Rules |\n|---|---|---|---|\n| username | string | No | Max 150 chars |\n| email | string | No | Valid email, unique |\n\n### Business Rules\n- Changing the phone number is not supported here."
+                    "description": "## Update Profile\n\n**Requires authentication.**\n\n### Request Fields\n| Field | Type | Required | Rules |\n|---|---|---|---|\n| username | string | No | Max 150 chars |\n| email | string | No | Valid email, unique |\n| phone | string | No | Saudi mobile (05XXXXXXXX / +9665XXXXXXXX), unique |\n\n### Business Rules\n- Changing the phone changes the login number: sign in with the new one afterwards. The new number starts unverified (`phoneVerified=false`); `phoneChanged` in the response tells you it happened.\n- Phone already used by another account: `PHONE_EXISTS`. Not a Saudi mobile: `INVALID_PHONE`.\n- Changing the email makes the new address unverified and sends a code (see `emailVerificationRequired`)"
                   },
                   "status": "Unprocessable Entity",
                   "code": 422,
@@ -2800,6 +2800,59 @@
                   "body": "{\n  \"success\": false,\n  \"message\": \"This email is already registered.\",\n  \"data\": null,\n  \"errors\": [\n    {\n      \"code\": \"EMAIL_EXISTS\",\n      \"message\": \"This email is already registered.\",\n      \"field\": \"email\"\n    }\n  ]\n}"
                 }
               ]
+            },
+            {
+              "name": "Delete account (حذف الحساب)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const res = pm.response.json();",
+                      "pm.test('Status is a documented response (200, 422)', () => pm.expect([200, 422]).to.include(pm.response.code));",
+                      "pm.test('Response uses the standard envelope', () => {",
+                      "  pm.expect(res).to.have.property('success');",
+                      "  pm.expect(res).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"password\": \"Pass#123\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Soft-deletes the account after the password is confirmed. Errors: REQUIRED, WRONG_PASSWORD, ACCOUNT_HAS_ACTIVE_DEALS, ACCOUNT_HAS_ACTIVE_COMPANY_DEALS, ACCOUNT_HAS_BALANCE, ACCOUNT_HAS_PENDING_WITHDRAWALS."
+              }
             },
             {
               "name": "Change Password",

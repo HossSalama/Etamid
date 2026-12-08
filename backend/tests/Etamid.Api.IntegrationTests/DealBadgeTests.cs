@@ -108,9 +108,11 @@ public class DealBadgeTests(EtamidFactory factory) : IClassFixture<EtamidFactory
     }
 
     [Fact]
-    public async Task Funded_deal_shows_the_full_duration_badge()
+    public async Task Funded_deal_is_in_inspection_with_a_live_countdown_badge()
     {
-        // Funding implies acceptance (eb40260): no separate accept call.
+        // Funding implies acceptance (eb40260) and starts inspection at once:
+        // there is no deliver step anymore, so the badge counts down from the
+        // inspection deadline instead of showing the full duration.
         factory.Clock.Reset();
         var buyer = await NewUser();
         var seller = await NewUser();
@@ -119,12 +121,22 @@ public class DealBadgeTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         var providerPaymentId = await StartFunding(buyer, dealId);
         (await SendWebhook("evt_" + Key(), "payment.succeeded", providerPaymentId, 1000m)).StatusCode.Should().Be(HttpStatusCode.OK);
 
+        // One day into a 7-day inspection the badge counts down from funding.
+        // The test clock is an offset over real time, so the seconds between
+        // the webhook and this read make the remainder a hair under 6 days:
+        // assert the window, not the exact second.
+        factory.Clock.Advance(TimeSpan.FromDays(1));
+
         var detail = await buyer.Client.GetAsync($"/api/v1/deals/{dealId}");
         detail.StatusCode.Should().Be(HttpStatusCode.OK, await detail.Content.ReadAsStringAsync());
-        var badge = (await Data(detail)).GetProperty("badge");
-        badge.GetProperty("text").GetString().Should().Be("7 days left");
+        var data = await Data(detail);
+        data.GetProperty("status").GetString().Should().Be("inspection");
+        var badge = data.GetProperty("badge");
+        var remainingSeconds = badge.GetProperty("remainingSeconds").GetInt32();
+        remainingSeconds.Should().BeGreaterThan(5 * 24 * 3600).And.BeLessThanOrEqualTo(6 * 24 * 3600);
         badge.GetProperty("color").GetString().Should().Be("green");
-        badge.GetProperty("remainingSeconds").GetInt32().Should().Be(7 * 24 * 3600);
+        var days = remainingSeconds / (24 * 3600);
+        badge.GetProperty("text").GetString().Should().Be($"{days} days left");
 
         factory.Clock.Reset();
     }

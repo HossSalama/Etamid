@@ -6,6 +6,9 @@ namespace Etamid.Domain.Notifications;
 public enum NotificationType
 {
     DealRequest, DealAccepted, DealRejected, DealEdit, DealFunded, DealShipped,
+    // DealShipped / DealDelivered are unused since the deliver step was removed
+    // (Dec 2026) — kept so historic notification rows (Type is stored as a
+    // string) still read.
     DealDelivered, DisputeUpdate, SupportTicket, PaymentApproval, PaymentDue, Penalty, Wallet, System
 }
 public enum NotificationChannel { Push, Sms, InApp }

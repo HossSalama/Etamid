@@ -214,42 +214,6 @@ public sealed class RejectDealHandler(IApplicationDbContext db, ICurrentUser cur
     }
 }
 
-// ======================================================================= Deliver
-/// <summary>Seller hands over: no tracking number in v1 — delivery ends with the buyer's receipt confirmation.</summary>
-public sealed record DeliverDealCommand(long DealId) : IRequest<Result<DealDetailDto>>;
-
-public sealed class DeliverDealHandler(IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files, NotificationService notifications)
-    : IRequestHandler<DeliverDealCommand, Result<DealDetailDto>>
-{
-    public async Task<Result<DealDetailDto>> Handle(DeliverDealCommand r, CancellationToken ct)
-    {
-        if (currentUser.UserId is not { } userId) return CommonErrors.Unauthorized;
-
-        var deal = await db.Deals.FirstOrDefaultAsync(d => d.Id == r.DealId, ct);
-        if (deal is null || !deal.IsParticipant(userId)) return DealErrors.NotFound;
-
-        var hold = await db.EscrowHolds.AsNoTracking().FirstOrDefaultAsync(h => h.DealId == deal.Id, ct);
-        var now = clock.UtcNow;
-
-        // Delivery is only possible against money that is really held in escrow.
-        var delivered = deal.Deliver(userId, now);
-        if (delivered.IsFailure) return delivered.Error;
-        if (hold is null || hold.Status != EscrowStatus.Held) return DealErrors.EscrowNotHeld;
-
-        if (deal.NeedShipping)
-            notifications.Create(deal.BuyerId, NotificationType.DealShipped,
-                "NOTIF_DEAL_SHIPPED_TITLE", "NOTIF_DEAL_SHIPPED_BODY", deal.Title, dealId: deal.Id);
-        else
-            notifications.Create(deal.BuyerId, NotificationType.DealDelivered,
-                "NOTIF_DEAL_DELIVERED_TITLE", "NOTIF_DEAL_DELIVERED_BODY", deal.Title, dealId: deal.Id);
-
-        var saved = await db.SaveGuardedAsync(ct);
-        if (saved.IsFailure) return saved.Error;
-
-        return await DealMapper.DetailAsync(db, deal, userId, now, ct, files);
-    }
-}
-
 // ======================================================================= Dispute
 // Only the buyer opens a dispute (design decision, 16 Nov 2026): the seller
 // never opens one, and the two parties never message each other — each side

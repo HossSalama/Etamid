@@ -105,11 +105,8 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     private async Task<long> InspectionDeal(Party buyer, Party seller, decimal amount = 1000m, int hours = 24)
-    {
-        var id = await FundedDeal(buyer, seller, amount, hours);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
-        return id;
-    }
+        // Funding already puts the deal in inspection: no deliver step anymore.
+        => await FundedDeal(buyer, seller, amount, hours);
 
     private async Task<T> Db<T>(Func<IApplicationDbContext, Task<T>> work)
     {
@@ -175,14 +172,13 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var hook = await SendWebhook("evt_" + Key(), "payment.succeeded", providerPaymentId, 1000m);
         hook.StatusCode.Should().Be(HttpStatusCode.OK);
         (await Json(hook)).GetProperty("data").GetProperty("outcome").GetString().Should().Be("processed");
-        (await StatusOf(buyer, id)).Should().Be("funded");
+        (await StatusOf(buyer, id)).Should().Be("inspection");
 
         var funding = await LedgerOf(id);
         funding.Transactions.Should().ContainSingle(t => t.Type == LedgerTransactionType.EscrowFunding);
         AssertBalanced(funding);
         (await NetCredit(LedgerAccountType.PlatformEscrow)).Should().BeGreaterThanOrEqualTo(1000m);
 
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await StatusOf(buyer, id)).Should().Be("inspection");
 
         var release = await Post(buyer.Client, $"/api/v1/deals/{id}/release", null, Key());
@@ -259,7 +255,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         detail.GetProperty("data").GetProperty("acceptedAt").ValueKind.Should().NotBe(JsonValueKind.Null);
 
         (await SendWebhook("evt_" + Key(), "payment.succeeded", providerPaymentId, 1000m)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await StatusOf(buyer, id)).Should().Be("funded");
+        (await StatusOf(buyer, id)).Should().Be("inspection");
     }
 
     [Fact]
@@ -283,7 +279,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var ledger = await LedgerOf(id);
         ledger.Transactions.Should().ContainSingle(t => t.Type == LedgerTransactionType.EscrowFunding);
         (await Db(db => db.EscrowHolds.AsNoTracking().CountAsync(h => h.DealId == id))).Should().Be(1);
-        (await StatusOf(buyer, id)).Should().Be("funded");
+        (await StatusOf(buyer, id)).Should().Be("inspection");
     }
 
     [Fact]
@@ -299,7 +295,7 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var late = await SendWebhook("evt_" + Key(), "payment.failed", providerPaymentId, 1000m);
 
         (await Json(late)).GetProperty("data").GetProperty("outcome").GetString().Should().Be("ignored");
-        (await StatusOf(buyer, id)).Should().Be("funded");
+        (await StatusOf(buyer, id)).Should().Be("inspection");
         (await LedgerOf(id)).Transactions.Should().ContainSingle();
     }
 
@@ -388,8 +384,6 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var providerPaymentId = await StartFunding(buyer, id);
         await SendWebhook("evt_" + Key(), "payment.succeeded", providerPaymentId, 1000m);
 
-        (await Post(buyer.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var sellerReleases = await Post(seller.Client, $"/api/v1/deals/{id}/release", null, Key());
         sellerReleases.StatusCode.Should().Be(HttpStatusCode.OK, "the seller can never confirm receipt for the buyer");
@@ -418,29 +412,6 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         (await _anon.GetAsync("/api/v1/deals")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await Post(_anon, "/api/v1/deals/1/release", null, Key())).StatusCode.Should().Be(HttpStatusCode.OK);
-    }
-
-    [Fact]
-    public async Task Release_before_delivery_is_refused()
-    {
-        var buyer = await NewUser();
-        var seller = await NewUser();
-        var id = await FundedDeal(buyer, seller);
-
-        var release = await Post(buyer.Client, $"/api/v1/deals/{id}/release", null, Key());
-        release.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await LedgerOf(id)).Transactions.Should().ContainSingle(t => t.Type == LedgerTransactionType.EscrowFunding);
-    }
-
-    [Fact]
-    public async Task Deliver_is_refused_before_funding()
-    {
-        var buyer = await NewUser();
-        var seller = await NewUser();
-        var id = await CreateDeal(buyer, seller);
-        await Accept(buyer, id);
-
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     // ------------------------------------------------------------------ reject / cancel paths
@@ -612,15 +583,12 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var completed = await Post(buyer.Client, $"/api/v1/payments/dev/deals/{dealId}/complete");
 
         completed.StatusCode.Should().Be(HttpStatusCode.OK, await completed.Content.ReadAsStringAsync());
-        (await StatusOf(buyer, dealId)).Should().Be("funded");
+        (await StatusOf(buyer, dealId)).Should().Be("inspection");
 
         var sellerCannotSimulate = await Post(seller.Client, $"/api/v1/payments/dev/deals/{dealId}/complete");
         sellerCannotSimulate.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var delivered = await Post(seller.Client, $"/api/v1/deals/{dealId}/deliver");
-        delivered.StatusCode.Should().Be(HttpStatusCode.OK, await delivered.Content.ReadAsStringAsync());
-        (await StatusOf(buyer, dealId)).Should().Be("inspection");
-
+        // Funding already put the deal in inspection: the buyer can release at once.
         var released = await Post(buyer.Client, $"/api/v1/deals/{dealId}/release", null, Key());
         released.StatusCode.Should().Be(HttpStatusCode.OK, await released.Content.ReadAsStringAsync());
         (await StatusOf(buyer, dealId)).Should().Be("released");

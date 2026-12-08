@@ -15,8 +15,9 @@ namespace Etamid.Api.IntegrationTests;
 ///   address used to be supplied at accept and frozen into the deal, but
 ///   shipping is moving to the shipping carrier APIs, so the address is
 ///   collected there instead;
-/// - delivering needs no tracking number, and the tracking endpoint is gone:
-///   delivery ends with the buyer's receipt confirmation.
+/// - there is no deliver step: funding starts inspection at once, the
+///   tracking endpoint is gone, and the deal ends with the buyer's receipt
+///   confirmation.
 /// </summary>
 public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 {
@@ -148,18 +149,18 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
     }
 
     [Fact]
-    public async Task Deliver_needs_no_tracking_and_the_tracking_endpoint_is_gone()
+    public async Task Tracking_endpoint_is_gone_and_funding_starts_inspection()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
         var companyId = await ShippingCompanyId(buyer);
         var id = await FundedShippingDeal(buyer, seller, companyId);
 
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
-
+        // Funding already put the deal in inspection: no deliver step anymore,
+        // so deliveredAt stays null.
         var detail = await DealDetail(buyer, id);
         detail.GetProperty("status").GetString().Should().Be("inspection");
-        detail.GetProperty("deliveredAt").ValueKind.Should().NotBe(JsonValueKind.Null);
+        detail.GetProperty("deliveredAt").ValueKind.Should().Be(JsonValueKind.Null);
 
         // The tracking route no longer exists.
         var tracking = await buyer.Client.GetAsync($"/api/v1/deals/{id}/tracking");
@@ -168,7 +169,7 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
     }
 
     [Fact]
-    public async Task Deliver_works_on_a_deal_without_shipping()
+    public async Task Funding_a_deal_without_shipping_starts_inspection()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
@@ -190,7 +191,7 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         webhook.Headers.Add("X-Signature", HmacWebhookSignatureVerifier.Sign(EtamidFactory.WebhookSecret, body));
         (await _anon.SendAsync(webhook)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
+        // No deliver step: funding already put the deal in inspection.
         (await DealDetail(buyer, id)).GetProperty("status").GetString().Should().Be("inspection");
     }
 

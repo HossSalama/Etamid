@@ -75,9 +75,6 @@ public static class DealActions
                 if (isBuyer) actions.Add("fund");
                 actions.Add("cancel");
                 break;
-            case DealStatus.Funded when isSeller:
-                actions.Add("deliver");
-                break;
             case DealStatus.Released when isBuyer:
                 if (!alreadyRated) actions.Add("rate");
                 // Post-completion dispute: the button lives 3 days from completion, then it goes away.

@@ -103,7 +103,6 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         };
         webhook.Headers.Add("X-Signature", HmacWebhookSignatureVerifier.Sign(EtamidFactory.WebhookSecret, body));
         (await _anon.SendAsync(webhook)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Post(seller.Client, $"/api/v1/deals/{id}/deliver")).StatusCode.Should().Be(HttpStatusCode.OK);
         var release = await Post(buyer.Client, $"/api/v1/deals/{id}/release", null, Key());
         release.StatusCode.Should().Be(HttpStatusCode.OK, await release.Content.ReadAsStringAsync());
         return id;
@@ -448,11 +447,11 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         // Same full detail the accept endpoint returns — not just dealId/status/amount.
         done.GetProperty("id").GetInt64().Should().Be(dealId);
         done.GetProperty("title").GetString().Should().Be("Used phone");
-        done.GetProperty("status").GetString().Should().Be("funded");
+        done.GetProperty("status").GetString().Should().Be("inspection");
         done.GetProperty("amount").GetDecimal().Should().Be(500m);
 
         var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
-        deal.GetProperty("status").GetString().Should().Be("funded");
+        deal.GetProperty("status").GetString().Should().Be("inspection");
 
         var after = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
         after.GetProperty("availableBalance").GetDecimal().Should().Be(450m);
@@ -487,11 +486,11 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         // Same full detail the accept endpoint returns — not just dealId/status/amount.
         done.GetProperty("id").GetInt64().Should().Be(dealId);
         done.GetProperty("title").GetString().Should().Be("Used phone");
-        done.GetProperty("status").GetString().Should().Be("funded");
+        done.GetProperty("status").GetString().Should().Be("inspection");
         done.GetProperty("amount").GetDecimal().Should().Be(500m);
 
         var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
-        deal.GetProperty("status").GetString().Should().Be("funded");
+        deal.GetProperty("status").GetString().Should().Be("inspection");
         deal.GetProperty("acceptedAt").ValueKind.Should().NotBe(JsonValueKind.Null);
         deal.GetProperty("paymentMethod").GetString().Should().Be("wallet");
 
@@ -555,7 +554,7 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null);
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
         var done = await Data(fund);
-        done.GetProperty("status").GetString().Should().Be("funded");
+        done.GetProperty("status").GetString().Should().Be("inspection");
         done.GetProperty("amount").GetDecimal().Should().Be(500m);
 
         // A header-less retry returns the same answer, and the wallet was
@@ -563,7 +562,7 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var again = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null);
         again.StatusCode.Should().Be(HttpStatusCode.OK, await again.Content.ReadAsStringAsync());
         var replayed = await Data(again);
-        replayed.GetProperty("status").GetString().Should().Be("funded");
+        replayed.GetProperty("status").GetString().Should().Be("inspection");
         replayed.GetProperty("amount").GetDecimal().Should().Be(500m);
 
         var after = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
@@ -656,7 +655,7 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
 
         var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
-        deal.GetProperty("status").GetString().Should().Be("funded");
+        deal.GetProperty("status").GetString().Should().Be("inspection");
         deal.GetProperty("paymentMethod").GetString().Should().Be("wallet");
     }
 }

@@ -372,14 +372,32 @@ paths:
         يرجع data: { emailChanged, emailVerificationRequired, otpSent }.
         otpSent=false لا يعني فشل التعديل — يعني أن الكود لم يرسل (تهدئة أو
         SMTP غير مهيأ) ويمكن إعادة الإرسال لاحقا.
+
+        تغيير رقم الجوال (شاشة تعديل حسابي): الجوال هو رقم الدخول، فبعد التغيير
+        يسجّل المستخدم الدخول بالرقم الجديد، ويرجع phoneChanged=true. الرقم الجديد
+        غير موثق (phoneVerified=false في GET /me) ولا يرث توثيق الرقم القديم.
+        الرقم لازم يكون جوال سعودي (05XXXXXXXX أو +9665XXXXXXXX) وغير مستخدم في
+        حساب آخر (PHONE_EXISTS) وإلا INVALID_PHONE. التغيير يُسجَّل في سجل الأمان.
+        لو تغيّر الجوال والبريد معا، كود البريد يُستخدم مع الجوال الجديد في
+        POST /auth/otp/verify. أرسل الحقول المتغيرة فقط؛ الحقل الغائب لا يتغيّر.
+
+        تغيير كلمة المرور (نفس زر "حفظ التغييرات"): أرسل currentPassword و newPassword
+        معا (واحد فقط منهما = REQUIRED). كلمة المرور الحالية غلط = WRONG_PASSWORD،
+        والجديدة ضعيفة = WEAK_PASSWORD، ونفس الحالية = PASSWORD_SAME_AS_CURRENT.
+        أي خطأ في أي جزء يرفض الحفظ كله ولا يتغيّر شيء. عند النجاح يرجع
+        passwordChanged=true، وكل الأجهزة الأخرى تُسجَّل خروج وهذا الجهاز يبقى مسجلا.
+        PUT /me/password ما زال شغالا لمن يحتاجه منفصلا.
       requestBody:
         content:
           application/json:
             schema:
               type: object
               properties:
-                username: { type: string }
+                username: { type: string, maxLength: 150 }
+                phone: { type: string, example: "0562341234", description: جوال سعودي }
                 email: { type: string, format: email }
+                currentPassword: { type: string, description: مطلوب مع newPassword }
+                newPassword: { type: string, description: مطلوب مع currentPassword }
       responses:
         "200":
           description: OK
@@ -396,8 +414,22 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }
     delete:
       tags: [Profile]
-      summary: '[NOT IMPLEMENTED] حذف الحساب — غير منفذ في الكود الحالي، لا تستخدمه'
-      description: لا يوجد endpoint لحذف الحساب في الباك إند الحالي (الدومين فقط فيه MarkDeleted).
+      summary: حذف الحساب (زر "حذف الحساب" في شاشة تعديل حسابي)
+      description: |
+        حذف ناعم (soft delete): الحساب يتعطل فورًا وكل الجلسات تُلغى، والصفقات والسجل المالي تبقى للأرشفة.
+        رقم الجوال والإيميل يصيرا متاحين للتسجيل من جديد. الـ access token الحالي قد يعيش حتى انتهاء صلاحيته (حتى 60 دقيقة)
+        لكن /me ورفيقاته ترفضه لأن الحساب محذوف. لا يمكن الحذف لو في صفقات جارية أو رصيد أو سحب معلّق.
+        أكواد الأخطاء: REQUIRED، WRONG_PASSWORD، ACCOUNT_HAS_ACTIVE_DEALS، ACCOUNT_HAS_ACTIVE_COMPANY_DEALS،
+        ACCOUNT_HAS_BALANCE، ACCOUNT_HAS_PENDING_WITHDRAWALS.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, description: كلمة المرور الحالية للتأكيد }
       responses:
         "200": { $ref: '#/components/responses/Ok' }
         default:
@@ -3080,6 +3112,8 @@ components:
         emailChanged: { type: boolean }
         emailVerificationRequired: { type: boolean }
         otpSent: { type: boolean }
+        phoneChanged: { type: boolean, description: true لما تغيّر رقم الدخول }
+        passwordChanged: { type: boolean, description: true لما تغيّرت كلمة المرور }
     DealEdit:
       type: object
       description: كما يرجعه DealEditDto. الحقول New* تكون null عندما لم يقترح تغيير ذلك الحقل.

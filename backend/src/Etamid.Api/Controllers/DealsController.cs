@@ -129,10 +129,6 @@ public sealed class DealsController : BaseApiController
         return string.IsNullOrEmpty(key) ? $"auto:fund-from-wallet:{dealId}" : key;
     }
 
-    [HttpPost("{id:long}/deliver")]
-    public async Task<IActionResult> Deliver(long id, CancellationToken ct)
-        => Respond(await Sender.Send(new DeliverDealCommand(id), ct), "DEAL_DELIVERED");
-
     [HttpPost("{id:long}/release")]
     public async Task<IActionResult> Release(long id, CancellationToken ct)
         => Respond(await Sender.Send(new ReleaseEscrowCommand(id, IdempotencyKey), ct), "DEAL_RELEASED");

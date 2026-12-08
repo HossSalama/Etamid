@@ -223,32 +223,23 @@ public sealed class Deal : AuditableEntity<long>
     }
 
     // ---------------------------------------------------------------- money in (system, after a trusted webhook)
+    /// <summary>
+    /// Funding starts the inspection clock: there is no deliver step anymore
+    /// (design decision, Dec 2026), so a funded deal is in Inspection right
+    /// away and the buyer can confirm receipt or open a dispute at once.
+    /// </summary>
     public Result MarkFunded(DateTime now)
     {
         if (Status != DealStatus.AwaitingFunding) return DealErrors.InvalidState;
 
         FundedAt = now;
         ExpiresAt = null;
-        Move(DealStatus.Funded, null, ActorType.System, null);
-        return Result.Success();
-    }
-
-    // ---------------------------------------------------------------- delivery and inspection
-    /// <summary>Seller hands over: Funded → InDelivery → Inspection, and the inspection clock starts.</summary>
-    public Result Deliver(long actorId, DateTime now)
-    {
-        if (actorId != SellerId) return DealErrors.NotAllowed;
-        if (Status != DealStatus.Funded) return DealErrors.InvalidState;
-
-        ShippedAt = now;
-        Move(DealStatus.InDelivery, actorId, ActorType.Seller, null);
-
-        DeliveredAt = now;
         InspectionEndsAt = now + InspectionDuration;
-        Move(DealStatus.Inspection, actorId, ActorType.Seller, null);
+        Move(DealStatus.Inspection, null, ActorType.System, null);
         return Result.Success();
     }
 
+    // ---------------------------------------------------------------- inspection
     /// <summary>The buyer confirms receipt: only the buyer can do this.</summary>
     public Result ConfirmReceipt(long actorId, DateTime now)
     {

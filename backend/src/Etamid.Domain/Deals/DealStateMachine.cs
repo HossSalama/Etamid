@@ -9,9 +9,12 @@ public static class DealStateMachine
     private static readonly Dictionary<DealStatus, DealStatus[]> Transitions = new()
     {
         [DealStatus.PendingAcceptance] = [DealStatus.AwaitingFunding, DealStatus.Rejected, DealStatus.Cancelled, DealStatus.Expired],
-        [DealStatus.AwaitingFunding] = [DealStatus.Funded, DealStatus.Cancelled, DealStatus.Expired],
-        [DealStatus.Funded] = [DealStatus.InDelivery, DealStatus.RefundPending],
-        [DealStatus.InDelivery] = [DealStatus.Inspection, DealStatus.Disputed, DealStatus.RefundPending],
+        [DealStatus.AwaitingFunding] = [DealStatus.Inspection, DealStatus.Cancelled, DealStatus.Expired],
+        // Funded and InDelivery are dead since the deliver step was removed
+        // (Dec 2026): funding moves a deal straight to Inspection. The values
+        // stay in the enum only so old rows and history still read.
+        [DealStatus.Funded] = [],
+        [DealStatus.InDelivery] = [],
         [DealStatus.Inspection] = [DealStatus.Released, DealStatus.Disputed],
         [DealStatus.Disputed] = [DealStatus.Released, DealStatus.RefundPending],
         [DealStatus.RefundPending] = [DealStatus.Refunded],
