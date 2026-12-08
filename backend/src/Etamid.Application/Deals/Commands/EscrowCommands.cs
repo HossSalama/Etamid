@@ -23,6 +23,35 @@ internal static class IdempotencyRules
             .MaximumLength(64).WithErrorCode("TOO_LONG");
 }
 
+/// <summary>
+/// Funding implies acceptance: when the buyer pays for a deal that is still
+/// pending acceptance, the payment itself accepts it — with exactly the same
+/// checks and side effects as POST /deals/{id}/accept (an open edit proposal
+/// blocks it, the 48h respond deadline still applies, the contract is sealed
+/// and the seller is notified). A deal that is already awaiting funding skips
+/// this step; anything else is still InvalidState.
+/// </summary>
+internal static class FundingAcceptance
+{
+    public static async Task<Result> AcceptIfPendingAsync(
+        IApplicationDbContext db, Deal deal, long userId, IClock clock,
+        NotificationService notifications, CancellationToken ct)
+    {
+        if (deal.Status == DealStatus.AwaitingFunding) return Result.Success();
+        if (deal.Status != DealStatus.PendingAcceptance) return DealErrors.InvalidState;
+        if (await db.DealEditRequests.AnyAsync(e => e.DealId == deal.Id && e.Status == EditStatus.Pending, ct))
+            return DealErrors.InvalidState;
+
+        var settings = await DealSettings.LoadAsync(db, ct);
+        var accepted = deal.Accept(userId, settings.PlatformFee, clock.UtcNow, settings.FundingWindow);
+        if (accepted.IsFailure) return accepted.Error;
+
+        notifications.Create(deal.SellerId, NotificationType.DealAccepted,
+            "NOTIF_DEAL_ACCEPTED_TITLE", "NOTIF_DEAL_ACCEPTED_BODY", deal.Title, dealId: deal.Id);
+        return Result.Success();
+    }
+}
+
 // ======================================================================= Fund (start a payment session)
 public sealed record FundDealCommand(long DealId, string IdempotencyKey) : IRequest<Result<FundSessionDto>>;
 
@@ -32,7 +61,7 @@ public sealed class FundDealValidator : AbstractValidator<FundDealCommand>
 }
 
 public sealed class FundDealHandler(
-    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IPaymentGateway gateway, IdempotencyService idempotency)
+    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IPaymentGateway gateway, IdempotencyService idempotency, NotificationService notifications)
     : IRequestHandler<FundDealCommand, Result<FundSessionDto>>
 {
     private sealed record StoredSession(string RedirectUrl);
@@ -53,7 +82,10 @@ public sealed class FundDealHandler(
         var deal = await db.Deals.FirstOrDefaultAsync(d => d.Id == r.DealId, ct);
         if (deal is null || !deal.IsParticipant(userId)) return DealErrors.NotFound;
         if (userId != deal.BuyerId) return DealErrors.NotAllowed;
-        if (deal.Status != DealStatus.AwaitingFunding) return DealErrors.InvalidState;
+        // Paying accepts the deal: a pending deal is accepted here (same rules
+        // as the accept endpoint) instead of demanding a separate accept call.
+        var accept = await FundingAcceptance.AcceptIfPendingAsync(db, deal, userId, clock, notifications, ct);
+        if (accept.IsFailure) return accept.Error;
         if (deal.ExpiresAt is { } expiresAt && clock.UtcNow > expiresAt) return DealErrors.FundingExpired;
         if (!deal.IsContractIntact()) return DealErrors.ContractTampered;
 
@@ -104,8 +136,8 @@ public sealed class FundDealHandler(
 
 // ======================================================================= Fund from wallet (buyer's own wallet balance)
 // The deduction comes from the wallet container — never from a bank
-// account. The buyer must already have accepted: funding needs
-// AwaitingFunding, exactly like gateway funding.
+// account. Paying accepts the deal: a pending deal is accepted here (same
+// rules as the accept endpoint) instead of demanding a separate accept call.
 public sealed record FundDealFromWalletCommand(long DealId, string IdempotencyKey) : IRequest<Result<WalletFundDto>>;
 
 public sealed record WalletFundDto(long DealId, string Status, decimal Amount);
@@ -135,7 +167,12 @@ public sealed class FundDealFromWalletHandler(
         var deal = await db.Deals.FirstOrDefaultAsync(d => d.Id == r.DealId, ct);
         if (deal is null || !deal.IsParticipant(userId)) return DealErrors.NotFound;
         if (userId != deal.BuyerId) return DealErrors.NotAllowed;
-        if (deal.Status != DealStatus.AwaitingFunding) return DealErrors.InvalidState;
+        // Paying accepts the deal: a pending deal is accepted here (same rules
+        // as the accept endpoint) instead of demanding a separate accept call.
+        // A later failure (wallet, ledger) returns before any save, so the
+        // in-memory acceptance is discarded and the deal stays pending.
+        var accept = await FundingAcceptance.AcceptIfPendingAsync(db, deal, userId, clock, notifications, ct);
+        if (accept.IsFailure) return accept.Error;
         if (deal.ExpiresAt is { } expiresAt && clock.UtcNow > expiresAt) return DealErrors.FundingExpired;
         if (!deal.IsContractIntact()) return DealErrors.ContractTampered;
 

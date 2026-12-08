@@ -461,6 +461,39 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     }
 
     [Fact]
+    public async Task Deal_funded_from_wallet_without_accept()
+    {
+        // Paying accepts the deal: no separate accept call is needed.
+        var funder = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, funder);
+        (await Post(funder.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = funder.Phone, description = "iPhone in good condition",
+            amount = 500m, durationValue = 24, durationUnit = "hour", needShipping = false
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var dealId = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null, Key());
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+        var done = await Data(fund);
+        done.GetProperty("status").GetString().Should().Be("funded");
+
+        var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
+        deal.GetProperty("status").GetString().Should().Be("funded");
+        deal.GetProperty("acceptedAt").ValueKind.Should().NotBe(JsonValueKind.Null);
+        deal.GetProperty("paymentMethod").GetString().Should().Be("wallet");
+
+        var after = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
+        after.GetProperty("availableBalance").GetDecimal().Should().Be(450m);
+        after.GetProperty("escrowHeld").GetDecimal().Should().Be(500m);
+    }
+
+    [Fact]
     public async Task Deal_fund_from_wallet_insufficient_balance()
     {
         // Same 950 SAR wallet as above, but the deal costs more than it holds.

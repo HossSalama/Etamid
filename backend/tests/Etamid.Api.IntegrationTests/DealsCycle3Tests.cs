@@ -244,6 +244,25 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
+    public async Task Funding_a_pending_deal_accepts_it()
+    {
+        // Paying accepts the deal: no separate accept call is needed.
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var id = await CreateDeal(buyer, seller);
+
+        var providerPaymentId = await StartFunding(buyer, id);
+
+        // The payment session itself accepted the deal.
+        (await StatusOf(buyer, id)).Should().Be("awaiting_funding");
+        var detail = await Json(await buyer.Client.GetAsync($"/api/v1/deals/{id}"));
+        detail.GetProperty("data").GetProperty("acceptedAt").ValueKind.Should().NotBe(JsonValueKind.Null);
+
+        (await SendWebhook("evt_" + Key(), "payment.succeeded", providerPaymentId, 1000m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await StatusOf(buyer, id)).Should().Be("funded");
+    }
+
+    [Fact]
     public async Task Webhook_delivered_twice_writes_exactly_one_ledger_transaction()
     {
         var buyer = await NewUser();
