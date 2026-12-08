@@ -142,6 +142,7 @@
   "DEAL_ACCEPTED": "Deal accepted. The terms are now locked.",
   "DEAL_REJECTED": "Deal rejected.",
   "DEAL_FUNDING_STARTED": "Payment session created.",
+  "DEAL_FUNDED_FROM_WALLET": "Deal funded from wallet.",
   "DEAL_DELIVERED": "Delivery confirmed. The inspection period has started.",
   "DEAL_RELEASED": "Funds released to the seller.",
   "DEAL_DISPUTE_OPENED": "Dispute opened. The funds are frozen until it is resolved.",

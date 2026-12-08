@@ -445,6 +445,9 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null, Key());
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
         var done = await Data(fund);
+        // Same full detail the accept endpoint returns — not just dealId/status/amount.
+        done.GetProperty("id").GetInt64().Should().Be(dealId);
+        done.GetProperty("title").GetString().Should().Be("Used phone");
         done.GetProperty("status").GetString().Should().Be("funded");
         done.GetProperty("amount").GetDecimal().Should().Be(500m);
 
@@ -481,7 +484,11 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null, Key());
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
         var done = await Data(fund);
+        // Same full detail the accept endpoint returns — not just dealId/status/amount.
+        done.GetProperty("id").GetInt64().Should().Be(dealId);
+        done.GetProperty("title").GetString().Should().Be("Used phone");
         done.GetProperty("status").GetString().Should().Be("funded");
+        done.GetProperty("amount").GetDecimal().Should().Be(500m);
 
         var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
         deal.GetProperty("status").GetString().Should().Be("funded");

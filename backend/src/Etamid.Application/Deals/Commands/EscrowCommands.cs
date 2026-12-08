@@ -2,6 +2,7 @@ using System.Text.Json;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.CompanyDeals;
+using Etamid.Application.Deals;
 using Etamid.Application.Deals.Services;
 using Etamid.Application.Notifications;
 using Etamid.Domain.CompanyDeals;
@@ -138,9 +139,7 @@ public sealed class FundDealHandler(
 // The deduction comes from the wallet container — never from a bank
 // account. Paying accepts the deal: a pending deal is accepted here (same
 // rules as the accept endpoint) instead of demanding a separate accept call.
-public sealed record FundDealFromWalletCommand(long DealId, string IdempotencyKey) : IRequest<Result<WalletFundDto>>;
-
-public sealed record WalletFundDto(long DealId, string Status, decimal Amount);
+public sealed record FundDealFromWalletCommand(long DealId, string IdempotencyKey) : IRequest<Result<DealDetailDto>>;
 
 public sealed class FundDealFromWalletValidator : AbstractValidator<FundDealFromWalletCommand>
 {
@@ -148,10 +147,10 @@ public sealed class FundDealFromWalletValidator : AbstractValidator<FundDealFrom
 }
 
 public sealed class FundDealFromWalletHandler(
-    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, EscrowLedgerService ledger, IdempotencyService idempotency, NotificationService notifications)
-    : IRequestHandler<FundDealFromWalletCommand, Result<WalletFundDto>>
+    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, EscrowLedgerService ledger, IdempotencyService idempotency, NotificationService notifications, IFileUrlResolver files)
+    : IRequestHandler<FundDealFromWalletCommand, Result<DealDetailDto>>
 {
-    public async Task<Result<WalletFundDto>> Handle(FundDealFromWalletCommand r, CancellationToken ct)
+    public async Task<Result<DealDetailDto>> Handle(FundDealFromWalletCommand r, CancellationToken ct)
     {
         if (currentUser.UserId is not { } userId) return CommonErrors.Unauthorized;
 
@@ -160,7 +159,7 @@ public sealed class FundDealFromWalletHandler(
         if (replay.KeyReusedForOtherRequest) return DealErrors.IdempotencyKeyReused;
         if (replay.IsReplay)
         {
-            var replayed = JsonSerializer.Deserialize<WalletFundDto>(replay.ResponseBody!)!;
+            var replayed = JsonSerializer.Deserialize<DealDetailDto>(replay.ResponseBody!)!;
             return replayed;
         }
 
@@ -220,12 +219,14 @@ public sealed class FundDealFromWalletHandler(
         notifications.Create(deal.SellerId, NotificationType.DealFunded,
             "NOTIF_DEAL_FUNDED_TITLE", "NOTIF_DEAL_FUNDED_BODY", deal.Title, dealId: deal.Id);
 
-        var dto = new WalletFundDto(deal.Id, ApiNames.Of(deal.Status), deal.Amount);
-
-        idempotency.Stage(userId, r.IdempotencyKey, "POST /deals/{id}/fund-from-wallet", requestHash, 200, JsonSerializer.Serialize(dto));
-
         var saved = await db.SaveGuardedAsync(ct);
         if (saved.IsFailure) return saved.Error;
+
+        // Same full detail the accept endpoint returns.
+        var dto = await DealMapper.DetailAsync(db, deal, userId, clock.UtcNow, ct, files);
+
+        idempotency.Stage(userId, r.IdempotencyKey, "POST /deals/{id}/fund-from-wallet", requestHash, 200, JsonSerializer.Serialize(dto));
+        await db.SaveChangesAsync(ct);
         return dto;
     }
 }
