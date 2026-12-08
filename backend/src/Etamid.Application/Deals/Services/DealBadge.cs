@@ -10,11 +10,12 @@ public sealed record DealBadgeDto(string Text, string Color, int RemainingSecond
 
 /// <summary>
 /// Computes the badge from the execution duration the seller entered, not
-/// from a step deadline: while the deal is being set up (accepting, funding)
-/// the badge shows the full duration — a 30-day deal reads "30 days left"
-/// however long it has been waiting. During inspection the duration runs
-/// down from delivery, so the badge counts InspectionEndsAt live. Every
-/// other status has no running clock, so no badge.
+/// from a step deadline: while the deal is running (accepting, funding,
+/// funded, in delivery) the badge shows the full duration — a 30-day deal
+/// reads "30 days left" however long it has been waiting. During inspection
+/// the duration runs down from delivery, so the badge counts
+/// InspectionEndsAt live. Every other status has no running clock, so no
+/// badge (disputed and refund-pending are frozen; released and beyond are done).
 /// </summary>
 public static class DealBadge
 {
@@ -28,6 +29,8 @@ public static class DealBadge
         {
             DealStatus.PendingAcceptance => duration,
             DealStatus.AwaitingFunding => duration,
+            DealStatus.Funded => duration,
+            DealStatus.InDelivery => duration,
             DealStatus.Inspection => inspectionEndsAt is { } ends ? ends - now : null,
             _ => null
         };

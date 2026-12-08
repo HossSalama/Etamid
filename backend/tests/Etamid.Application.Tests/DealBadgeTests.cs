@@ -76,8 +76,6 @@ public class DealBadgeTests
     }
 
     [Theory]
-    [InlineData(DealStatus.Funded)]
-    [InlineData(DealStatus.InDelivery)]
     [InlineData(DealStatus.Disputed)]
     [InlineData(DealStatus.RefundPending)]
     [InlineData(DealStatus.Released)]
@@ -89,6 +87,21 @@ public class DealBadgeTests
     {
         DealBadge.For(status, TimeSpan.FromDays(2), Now.AddDays(2), Now)
             .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(DealStatus.Funded)]
+    [InlineData(DealStatus.InDelivery)]
+    public void Funded_and_in_delivery_show_the_full_duration(DealStatus status)
+    {
+        // The deal is executing: the badge shows the entered duration, like
+        // pending and awaiting-funding do — a 7-day deal reads "7 days left".
+        var badge = DealBadge.For(status, TimeSpan.FromDays(7), null, Now);
+
+        badge.Should().NotBeNull();
+        badge!.Text.Should().Be("7 days left");
+        badge.Color.Should().Be("green");
+        badge.RemainingSeconds.Should().Be(7 * 24 * 3600);
     }
 
     [Fact]

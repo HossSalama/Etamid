@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using Etamid.Infrastructure.Payments;
 
 namespace Etamid.Api.IntegrationTests;
 
@@ -103,5 +105,54 @@ public class DealBadgeTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         badge.GetProperty("remainingSeconds").GetInt32().Should().Be(30 * 24 * 3600);
 
         factory.Clock.Reset();
+    }
+
+    [Fact]
+    public async Task Funded_deal_shows_the_full_duration_badge()
+    {
+        // Funding implies acceptance (eb40260): no separate accept call.
+        factory.Clock.Reset();
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await CreateDeal(buyer, seller, 7, "day");
+
+        var providerPaymentId = await StartFunding(buyer, dealId);
+        (await SendWebhook("evt_" + Key(), "payment.succeeded", providerPaymentId, 1000m)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var detail = await buyer.Client.GetAsync($"/api/v1/deals/{dealId}");
+        detail.StatusCode.Should().Be(HttpStatusCode.OK, await detail.Content.ReadAsStringAsync());
+        var badge = (await Data(detail)).GetProperty("badge");
+        badge.GetProperty("text").GetString().Should().Be("7 days left");
+        badge.GetProperty("color").GetString().Should().Be("green");
+        badge.GetProperty("remainingSeconds").GetInt32().Should().Be(7 * 24 * 3600);
+
+        factory.Clock.Reset();
+    }
+
+    private static async Task<HttpResponseMessage> Post(HttpClient c, string url, object? body = null, string? key = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body ?? new { }) };
+        if (key is not null) request.Headers.Add("X-Idempotency-Key", key);
+        return await c.SendAsync(request);
+    }
+
+    private static string Key() => Guid.NewGuid().ToString("N");
+
+    private static async Task<string> StartFunding(Party buyer, long dealId, string? key = null)
+    {
+        var r = await Post(buyer.Client, $"/api/v1/deals/{dealId}/fund", null, key ?? Key());
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        return (await Json(r)).GetProperty("data").GetProperty("providerPaymentId").GetString()!;
+    }
+
+    private async Task<HttpResponseMessage> SendWebhook(string eventId, string type, string providerPaymentId, decimal amount)
+    {
+        var body = JsonSerializer.Serialize(new { eventId, type, providerPaymentId, amount, currency = "SAR" });
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments/webhook")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("X-Signature", HmacWebhookSignatureVerifier.Sign(EtamidFactory.WebhookSecret, body));
+        return await _anon.SendAsync(request);
     }
 }
