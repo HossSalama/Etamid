@@ -16,7 +16,11 @@ public sealed record DealSummaryDto(
     // and the payment method the buyer picked (null until chosen).
     string? CounterpartyAvatarUrl = null, string? CounterpartyWhatsapp = null,
     string? DealDetails = null, int? DurationValue = null, string? DurationUnit = null,
-    string? ShippingCompanyName = null, string? PaymentMethod = null);
+    string? ShippingCompanyName = null, string? PaymentMethod = null)
+{
+    /// <summary>True when the viewer can open a dispute on this deal right now — the list/home card shows the open-dispute button exactly then. Derived from AvailableActions, so it can never disagree with it.</summary>
+    public bool CanOpenDispute => AvailableActions.Contains("dispute");
+}
 
 public sealed record DealTimelineItemDto(string? From, string To, string ActorType, DateTime At, string? Note);
 
@@ -57,7 +61,11 @@ public sealed record DealDetailDto(
     string? RejectReason = null, string? RejectNote = null,
     // One localized carrier name (Accept-Language) next to the Ar/En pair,
     // and the payment method the buyer picked (null until chosen).
-    string? ShippingCompanyName = null, string? PaymentMethod = null);
+    string? ShippingCompanyName = null, string? PaymentMethod = null)
+{
+    /// <summary>True when the viewer can open a dispute on this deal right now — the detail screen shows the open-dispute button exactly then. Derived from AvailableActions, so it can never disagree with it.</summary>
+    public bool CanOpenDispute => AvailableActions.Contains("dispute");
+}
 
 public sealed record FundSessionDto(
     Guid PaymentId, long DealId, string Status, decimal Amount, string Currency,
