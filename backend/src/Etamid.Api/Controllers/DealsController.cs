@@ -69,12 +69,12 @@ public sealed class DealsController : BaseApiController
     public async Task<IActionResult> Get(long id, CancellationToken ct)
         => Respond(await Sender.Send(new GetDealQuery(id), ct));
 
-    // Accept takes no body: no terms flag, no delivery address (shipping
-    // moves to the shipping carrier APIs). An old client that still sends
-    // a body is fine — the body is simply ignored.
+    // Accept takes an optional body: only the payment method the buyer picked
+    // (apple_pay / mada / wallet / card). An old client that sends no body is
+    // fine — the method stays unknown until funding.
     [HttpPost("{id:long}/accept")]
-    public async Task<IActionResult> Accept(long id, CancellationToken ct)
-        => Respond(await Sender.Send(new AcceptDealCommand(id), ct), "DEAL_ACCEPTED");
+    public async Task<IActionResult> Accept(long id, AcceptDealCommand? command, CancellationToken ct)
+        => Respond(await Sender.Send((command ?? new AcceptDealCommand(id)) with { DealId = id }, ct), "DEAL_ACCEPTED");
 
     [HttpPost("{id:long}/reject")]
     public async Task<IActionResult> Reject(long id, RejectDealCommand command, CancellationToken ct)
@@ -107,12 +107,27 @@ public sealed class DealsController : BaseApiController
     /// <summary>
     /// Fund a deal from the buyer's own wallet balance (the container, not
     /// a bank account). The buyer must already have accepted the deal.
-    /// Same idempotency rules as /fund: one key per attempt, a retry never
-    /// charges twice.
+    /// The X-Idempotency-Key header is optional here: when it is missing
+    /// the server generates one key per deal, so a retry returns the same
+    /// answer and never charges twice. A caller-supplied key still works
+    /// exactly as on /fund.
     /// </summary>
     [HttpPost("{id:long}/fund-from-wallet")]
     public async Task<IActionResult> FundFromWallet(long id, CancellationToken ct)
-        => Respond(await Sender.Send(new FundDealFromWalletCommand(id, IdempotencyKey), ct), "DEAL_FUNDED_FROM_WALLET");
+        => Respond(await Sender.Send(new FundDealFromWalletCommand(id, WalletFundingKey(id)), ct), "DEAL_FUNDED_FROM_WALLET");
+
+    /// <summary>
+    /// The key the wallet-funding call uses: the caller's header when it is
+    /// present, otherwise one server-generated key per deal. The generated
+    /// key is well under the 64-character limit, and because it is fixed
+    /// per deal a header-less retry replays the stored answer instead of
+    /// charging twice. /fund and /release keep requiring a caller-supplied key.
+    /// </summary>
+    private string WalletFundingKey(long dealId)
+    {
+        var key = IdempotencyKey;
+        return string.IsNullOrEmpty(key) ? $"auto:fund-from-wallet:{dealId}" : key;
+    }
 
     [HttpPost("{id:long}/deliver")]
     public async Task<IActionResult> Deliver(long id, CancellationToken ct)

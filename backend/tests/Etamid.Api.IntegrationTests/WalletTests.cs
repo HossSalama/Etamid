@@ -28,6 +28,9 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     private const string IbanRajhi2 = "SA7380000000608010167520";
     private const string IbanRajhi3 = "SA6780000000608010167531";
     private const string IbanRajhi4 = "SA7480000000608010167599";
+    private const string IbanRajhi5 = "SA5280000000608010167510";
+    private const string IbanRajhi6 = "SA2580000000608010167511";
+    private const string IbanRajhi7 = "SA9580000000608010167512";
     private static int _counter = 9000;
 
     private readonly HttpClient _anon = factory.CreateClient();
@@ -485,5 +488,135 @@ public class WalletTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         deal.GetProperty("status").GetString().Should().Be("awaiting_funding");
         var wallet = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
         wallet.GetProperty("availableBalance").GetDecimal().Should().Be(950m);
+    }
+
+    [Fact]
+    public async Task Deal_funded_from_wallet_without_idempotency_key()
+    {
+        // Same 950 SAR wallet as above, but the caller sends no
+        // X-Idempotency-Key header at all: the server generates one key
+        // per deal, so the call funds normally and a header-less retry
+        // returns the same answer instead of charging twice.
+        var funder = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, funder);
+        (await Post(funder.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = funder.Phone, description = "iPhone in good condition",
+            amount = 500m, durationValue = 24, durationUnit = "hour", needShipping = false
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var dealId = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        (await Post(funder.Client, $"/api/v1/deals/{dealId}/accept", new { acceptTerms = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null);
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+        var done = await Data(fund);
+        done.GetProperty("status").GetString().Should().Be("funded");
+        done.GetProperty("amount").GetDecimal().Should().Be(500m);
+
+        // A header-less retry returns the same answer, and the wallet was
+        // charged exactly once.
+        var again = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null);
+        again.StatusCode.Should().Be(HttpStatusCode.OK, await again.Content.ReadAsStringAsync());
+        var replayed = await Data(again);
+        replayed.GetProperty("status").GetString().Should().Be("funded");
+        replayed.GetProperty("amount").GetDecimal().Should().Be(500m);
+
+        var after = await Data(await funder.Client.GetAsync("/api/v1/me/wallet"));
+        after.GetProperty("availableBalance").GetDecimal().Should().Be(450m);
+        after.GetProperty("escrowHeld").GetDecimal().Should().Be(500m);
+    }
+
+    [Fact]
+    public async Task Withdrawal_with_inline_bank_account_saves_it_and_withdraws()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        await ReleasedDeal(buyer, seller);
+        (await Post(seller.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // No bank account saved yet: the account rides along with the withdrawal.
+        var request = await Post(seller.Client, "/api/v1/me/wallet/withdrawals",
+            new { amount = 400m, bankAccount = new { holderName = "Wallet Seller", iban = IbanRajhi5 } });
+        request.StatusCode.Should().Be(HttpStatusCode.Created, await request.Content.ReadAsStringAsync());
+        var created = await Data(request);
+        created.GetProperty("status").GetString().Should().Be("pending");
+        created.GetProperty("ibanSnapshotMasked").GetString().Should().EndWith("7510");
+
+        // And the account is now the saved one.
+        var account = await Data(await seller.Client.GetAsync("/api/v1/me/bank-account"));
+        account.GetProperty("holderName").GetString().Should().Be("Wallet Seller");
+        account.GetProperty("ibanMasked").GetString().Should().EndWith("7510");
+    }
+
+    [Fact]
+    public async Task Withdrawal_with_inline_bank_account_replaces_saved_account()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        await ReleasedDeal(buyer, seller);
+        (await Post(seller.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var save = await seller.Client.PutAsJsonAsync("/api/v1/me/bank-account", new { holderName = "Wallet Seller", iban = IbanRajhi6 });
+        save.StatusCode.Should().Be(HttpStatusCode.OK, await save.Content.ReadAsStringAsync());
+
+        var request = await Post(seller.Client, "/api/v1/me/wallet/withdrawals",
+            new { amount = 100m, idempotencyKey = Key(), bankAccount = new { holderName = "Wallet Seller 2", iban = IbanRajhi7 } });
+        request.StatusCode.Should().Be(HttpStatusCode.Created, await request.Content.ReadAsStringAsync());
+        (await Data(request)).GetProperty("ibanSnapshotMasked").GetString().Should().EndWith("7512");
+
+        var account = await Data(await seller.Client.GetAsync("/api/v1/me/bank-account"));
+        account.GetProperty("holderName").GetString().Should().Be("Wallet Seller 2");
+        account.GetProperty("ibanMasked").GetString().Should().EndWith("7512");
+    }
+
+    [Fact]
+    public async Task Withdrawal_with_invalid_inline_bank_account_is_rejected()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        await ReleasedDeal(buyer, seller);
+        (await Post(seller.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var request = await Post(seller.Client, "/api/v1/me/wallet/withdrawals",
+            new { amount = 100m, idempotencyKey = Key(), bankAccount = new { holderName = "Wallet Seller", iban = "SA00INVALID" } });
+        request.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(request)).Should().Be("INVALID_IBAN");
+
+        // Nothing was saved and no withdrawal was created.
+        var list = await Json(await seller.Client.GetAsync("/api/v1/me/wallet/withdrawals"));
+        list.GetProperty("meta").GetProperty("total").GetInt32().Should().Be(0);
+        (await Data(await seller.Client.GetAsync("/api/v1/me/bank-account"))).ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Deal_fund_from_wallet_records_wallet_payment_method()
+    {
+        // The buyer accepted with apple_pay, but the money came from the wallet:
+        // the method shown is the one that actually paid.
+        var funder = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, funder);
+        (await Post(funder.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = funder.Phone, description = "iPhone in good condition",
+            amount = 500m, durationValue = 24, durationUnit = "hour", needShipping = false
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var dealId = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        (await Post(funder.Client, $"/api/v1/deals/{dealId}/accept", new { paymentMethod = "apple_pay" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var fund = await Post(funder.Client, $"/api/v1/deals/{dealId}/fund-from-wallet", null, Key());
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+
+        var deal = await Data(await funder.Client.GetAsync($"/api/v1/deals/{dealId}"));
+        deal.GetProperty("status").GetString().Should().Be("funded");
+        deal.GetProperty("paymentMethod").GetString().Should().Be("wallet");
     }
 }
