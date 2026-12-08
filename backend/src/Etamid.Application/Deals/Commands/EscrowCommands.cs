@@ -30,21 +30,26 @@ internal static class IdempotencyRules
 /// checks and side effects as POST /deals/{id}/accept (an open edit proposal
 /// blocks it, the 48h respond deadline still applies, the contract is sealed
 /// and the seller is notified). A deal that is already awaiting funding skips
-/// this step; anything else is still InvalidState.
+/// this step; anything else is still InvalidState. The delivery address
+/// flows through here too: a shipping deal needs the buyer-picked address
+/// at acceptance, exactly like the accept endpoint.
 /// </summary>
 internal static class FundingAcceptance
 {
     public static async Task<Result> AcceptIfPendingAsync(
         IApplicationDbContext db, Deal deal, long userId, IClock clock,
-        NotificationService notifications, CancellationToken ct)
+        NotificationService notifications, CancellationToken ct, long? shippingAddressId = null)
     {
         if (deal.Status == DealStatus.AwaitingFunding) return Result.Success();
         if (deal.Status != DealStatus.PendingAcceptance) return DealErrors.InvalidState;
         if (await db.DealEditRequests.AnyAsync(e => e.DealId == deal.Id && e.Status == EditStatus.Pending, ct))
             return DealErrors.InvalidState;
 
+        var address = await DealShippingAddress.ResolveForAcceptAsync(db, deal, userId, shippingAddressId, ct);
+        if (address.IsFailure) return address.Error;
+
         var settings = await DealSettings.LoadAsync(db, ct);
-        var accepted = deal.Accept(userId, settings.PlatformFee, clock.UtcNow, settings.FundingWindow);
+        var accepted = deal.Accept(userId, settings.PlatformFee, clock.UtcNow, settings.FundingWindow, address.Value.Id, address.Value.Snapshot);
         if (accepted.IsFailure) return accepted.Error;
 
         notifications.Create(deal.SellerId, NotificationType.DealAccepted,
@@ -53,8 +58,31 @@ internal static class FundingAcceptance
     }
 }
 
+/// <summary>
+/// The delivery address at acceptance, resolved once and shared by the
+/// accept endpoint and both funding calls. A deal without shipping never
+/// needs an address: one sent anyway is ignored. A shipping deal needs the
+/// buyer-picked address (it must belong to the buyer and not be deleted),
+/// frozen as a snapshot so later edits to the address never rewrite the
+/// delivery address the two parties agreed on.
+/// </summary>
+internal static class DealShippingAddress
+{
+    // The (id, frozen snapshot) to store at acceptance, or an error.
+    public static async Task<Result<(long? Id, string? Snapshot)>> ResolveForAcceptAsync(
+        IApplicationDbContext db, Deal deal, long buyerId, long? shippingAddressId, CancellationToken ct)
+    {
+        if (!deal.NeedShipping) return (null, null);
+        if (shippingAddressId is null) return Error.Validation("INVALID_VALUE", "shippingAddressId");
+        var address = await db.Addresses.FirstOrDefaultAsync(
+            a => a.Id == shippingAddressId.Value && a.UserId == buyerId && a.DeletedAt == null, ct);
+        if (address is null) return Error.Validation("INVALID_VALUE", "shippingAddressId");
+        return (address.Id, DealMapper.ShippingSnapshotText(address));
+    }
+}
+
 // ======================================================================= Fund (start a payment session)
-public sealed record FundDealCommand(long DealId, string IdempotencyKey) : IRequest<Result<FundSessionDto>>;
+public sealed record FundDealCommand(long DealId, string IdempotencyKey, long? ShippingAddressId = null) : IRequest<Result<FundSessionDto>>;
 
 public sealed class FundDealValidator : AbstractValidator<FundDealCommand>
 {
@@ -85,7 +113,7 @@ public sealed class FundDealHandler(
         if (userId != deal.BuyerId) return DealErrors.NotAllowed;
         // Paying accepts the deal: a pending deal is accepted here (same rules
         // as the accept endpoint) instead of demanding a separate accept call.
-        var accept = await FundingAcceptance.AcceptIfPendingAsync(db, deal, userId, clock, notifications, ct);
+        var accept = await FundingAcceptance.AcceptIfPendingAsync(db, deal, userId, clock, notifications, ct, r.ShippingAddressId);
         if (accept.IsFailure) return accept.Error;
         if (deal.ExpiresAt is { } expiresAt && clock.UtcNow > expiresAt) return DealErrors.FundingExpired;
         if (!deal.IsContractIntact()) return DealErrors.ContractTampered;
@@ -139,7 +167,7 @@ public sealed class FundDealHandler(
 // The deduction comes from the wallet container — never from a bank
 // account. Paying accepts the deal: a pending deal is accepted here (same
 // rules as the accept endpoint) instead of demanding a separate accept call.
-public sealed record FundDealFromWalletCommand(long DealId, string IdempotencyKey) : IRequest<Result<DealDetailDto>>;
+public sealed record FundDealFromWalletCommand(long DealId, string IdempotencyKey, long? ShippingAddressId = null) : IRequest<Result<DealDetailDto>>;
 
 public sealed class FundDealFromWalletValidator : AbstractValidator<FundDealFromWalletCommand>
 {
@@ -170,7 +198,7 @@ public sealed class FundDealFromWalletHandler(
         // as the accept endpoint) instead of demanding a separate accept call.
         // A later failure (wallet, ledger) returns before any save, so the
         // in-memory acceptance is discarded and the deal stays pending.
-        var accept = await FundingAcceptance.AcceptIfPendingAsync(db, deal, userId, clock, notifications, ct);
+        var accept = await FundingAcceptance.AcceptIfPendingAsync(db, deal, userId, clock, notifications, ct, r.ShippingAddressId);
         if (accept.IsFailure) return accept.Error;
         if (deal.ExpiresAt is { } expiresAt && clock.UtcNow > expiresAt) return DealErrors.FundingExpired;
         if (!deal.IsContractIntact()) return DealErrors.ContractTampered;

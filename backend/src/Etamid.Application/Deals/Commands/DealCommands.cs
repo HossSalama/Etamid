@@ -112,11 +112,14 @@ public sealed class CreateDealHandler(IApplicationDbContext db, ICurrentUser cur
 }
 
 // ======================================================================= Accept
-// Accept takes an optional body: only the payment method the buyer picked
+// Accept takes an optional body: the payment method the buyer picked
 // (apple_pay / mada / wallet / card), recorded on the deal so the detail
-// screen can show it. An old client that sends no body is fine — the method
-// stays unknown until funding (funding from the wallet records "wallet").
-public sealed record AcceptDealCommand(long DealId, string? PaymentMethod = null) : IRequest<Result<DealDetailDto>>;
+// screen can show it, plus the delivery address the buyer picked on the
+// accept page. The address is required when the deal needs shipping and is
+// frozen into the deal before the contract is sealed. An old client that
+// sends no body is fine for a deal without shipping — the method stays
+// unknown until funding (funding from the wallet records "wallet").
+public sealed record AcceptDealCommand(long DealId, string? PaymentMethod = null, long? ShippingAddressId = null) : IRequest<Result<DealDetailDto>>;
 
 public sealed class AcceptDealValidator : AbstractValidator<AcceptDealCommand>
 {
@@ -145,11 +148,18 @@ public sealed class AcceptDealHandler(IApplicationDbContext db, ICurrentUser cur
         if (await db.DealEditRequests.AnyAsync(e => e.DealId == deal.Id && e.Status == EditStatus.Pending, ct))
             return DealErrors.InvalidState;
 
+        // A double accept stays InvalidState even when the address is missing:
+        // the state guard runs before the address rule.
+        if (deal.Status != DealStatus.PendingAcceptance) return DealErrors.InvalidState;
+
+        var address = await DealShippingAddress.ResolveForAcceptAsync(db, deal, userId, r.ShippingAddressId, ct);
+        if (address.IsFailure) return address.Error;
+
         var settings = await DealSettings.LoadAsync(db, ct);
         var now = clock.UtcNow;
 
         // Accept freezes price, duration and terms into the digital contract (snapshot + hash).
-        var accepted = deal.Accept(userId, settings.PlatformFee, now, settings.FundingWindow);
+        var accepted = deal.Accept(userId, settings.PlatformFee, now, settings.FundingWindow, address.Value.Id, address.Value.Snapshot);
         if (accepted.IsFailure) return accepted.Error;
 
         if (r.PaymentMethod is not null) deal.SetPaymentMethodCode(r.PaymentMethod.Trim().ToLowerInvariant());

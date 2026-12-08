@@ -10,11 +10,10 @@ namespace Etamid.Api.IntegrationTests;
 /// <summary>
 /// Shipping, seller-first (no tracking in v1):
 /// - only the seller creates the deal and picks the carrier;
-/// - accepting takes an optional body — only the payment method the buyer
-///   picked (apple_pay / mada / wallet / card); no delivery address: the
-///   address used to be supplied at accept and frozen into the deal, but
-///   shipping is moving to the shipping carrier APIs, so the address is
-///   collected there instead;
+/// - accepting takes an optional body — the payment method the buyer picked
+///   (apple_pay / mada / wallet / card) plus the delivery address the buyer
+///   picked on the accept page; the address is required when the deal needs
+///   shipping and is frozen into the deal before the contract is sealed;
 /// - there is no deliver step: funding starts inspection at once, the
 ///   tracking endpoint is gone, and the deal ends with the buyer's receipt
 ///   confirmation.
@@ -70,6 +69,23 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         return companies[0].GetProperty("id").GetInt64();
     }
 
+    private static async Task<long> AddAddress(Party who, string label, string city)
+    {
+        var r = await who.Client.PostAsJsonAsync("/api/v1/me/addresses", new
+        {
+            label,
+            recipientName = "Default Address User",
+            recipientPhone = who.Phone,
+            city,
+            district = "Al Olaya",
+            street = "King Fahd Road",
+            buildingNo = "12",
+            postalCode = "12213",
+        });
+        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+        return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
+    }
+
     private static async Task<long> CreateShippingDeal(Party seller, Party buyer, long companyId)
     {
         var r = await Post(seller.Client, "/api/v1/deals", new
@@ -82,16 +98,12 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
     }
 
-    private static async Task AcceptDeal(Party buyer, long dealId)
-    {
-        var r = await Post(buyer.Client, $"/api/v1/deals/{dealId}/accept");
-        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
-    }
-
     private async Task<long> FundedShippingDeal(Party buyer, Party seller, long companyId)
     {
         var id = await CreateShippingDeal(seller, buyer, companyId);
-        await AcceptDeal(buyer, id);
+        var addressId = await AddAddress(buyer, "البيت", "Riyadh");
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { shippingAddressId = addressId });
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
         var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund", null, Key());
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
         var providerPaymentId = (await Json(fund)).GetProperty("data").GetProperty("providerPaymentId").GetString()!;
@@ -105,6 +117,35 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         return id;
     }
 
+    // A released deal leaves the seller with 950 SAR (1000 - 50 fee) in the
+    // wallet — the only way to give a buyer a spendable balance without
+    // driving a whole dispute through the API.
+    private async Task<long> ReleasedDeal(Party buyer, Party seller)
+    {
+        var create = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Used phone", buyerPhoneOrCode = buyer.Phone, description = "iPhone in good condition",
+            amount = 1000m, durationValue = 24, durationUnit = "hour", needShipping = false
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var id = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+
+        (await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { acceptTerms = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund", null, Key());
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+        var providerPaymentId = (await Json(fund)).GetProperty("data").GetProperty("providerPaymentId").GetString()!;
+        var body = JsonSerializer.Serialize(new { eventId = "evt_" + Key(), type = "payment.succeeded", providerPaymentId, amount = 1000m, currency = "SAR" });
+        var webhook = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments/webhook")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        webhook.Headers.Add("X-Signature", HmacWebhookSignatureVerifier.Sign(EtamidFactory.WebhookSecret, body));
+        (await _anon.SendAsync(webhook)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var release = await Post(buyer.Client, $"/api/v1/deals/{id}/release", null, Key());
+        release.StatusCode.Should().Be(HttpStatusCode.OK, await release.Content.ReadAsStringAsync());
+        return id;
+    }
+
     private static async Task<JsonElement> DealDetail(Party viewer, long id)
     {
         var r = await viewer.Client.GetAsync($"/api/v1/deals/{id}");
@@ -113,7 +154,7 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
     }
 
     [Fact]
-    public async Task Accepting_a_shipping_deal_leaves_no_delivery_address()
+    public async Task Accepting_a_shipping_deal_without_an_address_is_rejected()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
@@ -124,28 +165,114 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         // No address on the deal before the buyer accepts.
         (await DealDetail(buyer, id)).GetProperty("shippingAddressId").ValueKind.Should().Be(JsonValueKind.Null);
 
-        await AcceptDeal(buyer, id);
+        // A shipping deal cannot be accepted without the delivery address:
+        // the buyer picks it on the accept page (address + payment + accept
+        // in one tap), and the call is rejected until it is supplied.
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept");
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
+        (await ErrorCode(accept)).Should().Be("INVALID_VALUE");
 
-        // Accept takes no delivery address anymore (shipping moves to the
-        // shipping carrier APIs): the deal is accepted with no address set.
-        var accepted = await DealDetail(buyer, id);
-        accepted.GetProperty("status").GetString().Should().Be("awaiting_funding");
-        accepted.GetProperty("shippingAddressId").ValueKind.Should().Be(JsonValueKind.Null);
-        accepted.GetProperty("shippingAddressText").ValueKind.Should().Be(JsonValueKind.Null);
+        (await DealDetail(buyer, id)).GetProperty("status").GetString().Should().Be("pending_acceptance");
     }
 
     [Fact]
-    public async Task Accepting_a_shipping_deal_without_an_address_succeeds()
+    public async Task Accepting_a_shipping_deal_with_an_address_stores_it()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
         var companyId = await ShippingCompanyId(buyer);
         var id = await CreateShippingDeal(seller, buyer, companyId);
+        var addressId = await AddAddress(buyer, "البيت", "Riyadh");
 
-        // Accept takes no body at all now — no terms flag, no address.
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { shippingAddressId = addressId });
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
+
+        var accepted = await DealDetail(buyer, id);
+        accepted.GetProperty("status").GetString().Should().Be("awaiting_funding");
+        accepted.GetProperty("shippingAddressId").GetInt64().Should().Be(addressId);
+        accepted.GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
+    }
+
+    [Fact]
+    public async Task Funding_from_wallet_with_an_address_accepts_and_stores_it()
+    {
+        // The buyer already has 950 SAR from a released deal (same pattern
+        // as the wallet tests): no separate accept call — funding itself
+        // accepts the pending deal and stores the picked address.
+        var buyer = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, buyer);
+        (await Post(buyer.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var companyId = await ShippingCompanyId(buyer);
+        var id = await CreateShippingDeal(seller, buyer, companyId);
+        var addressId = await AddAddress(buyer, "البيت", "Riyadh");
+
+        var before = await Json(await buyer.Client.GetAsync("/api/v1/me/wallet"));
+        before.GetProperty("data").GetProperty("availableBalance").GetDecimal().Should().Be(950m);
+
+        var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund-from-wallet", new { shippingAddressId = addressId });
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+        var done = (await Json(fund)).GetProperty("data");
+        done.GetProperty("status").GetString().Should().Be("inspection");
+        done.GetProperty("shippingAddressId").GetInt64().Should().Be(addressId);
+        done.GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
+        done.GetProperty("shippingAddressText").GetString().Should().Contain("Default Address User");
+
+        var after = await Json(await buyer.Client.GetAsync("/api/v1/me/wallet"));
+        after.GetProperty("data").GetProperty("availableBalance").GetDecimal().Should().Be(700m);
+        after.GetProperty("data").GetProperty("escrowHeld").GetDecimal().Should().Be(250m);
+    }
+
+    [Fact]
+    public async Task Accepting_with_someone_elses_address_is_rejected()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var companyId = await ShippingCompanyId(buyer);
+        var id = await CreateShippingDeal(seller, buyer, companyId);
+        var sellersAddressId = await AddAddress(seller, "البيت", "Jeddah");
+
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { shippingAddressId = sellersAddressId });
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
+        (await ErrorCode(accept)).Should().Be("INVALID_VALUE");
+
+        (await DealDetail(buyer, id)).GetProperty("status").GetString().Should().Be("pending_acceptance");
+    }
+
+    [Fact]
+    public async Task Accepting_a_deal_without_shipping_needs_no_address()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var r = await Post(seller.Client, "/api/v1/deals", new
+        {
+            title = "Pickup item", buyerPhoneOrCode = buyer.Phone, description = "No shipping",
+            amount = 100m, durationValue = 1, durationUnit = "day", needShipping = false
+        });
+        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+        var id = (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
+
         var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept");
         accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
         (await DealDetail(buyer, id)).GetProperty("status").GetString().Should().Be("awaiting_funding");
+
+        var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund", null, Key());
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+        var providerPaymentId = (await Json(fund)).GetProperty("data").GetProperty("providerPaymentId").GetString()!;
+        var body = JsonSerializer.Serialize(new { eventId = "evt_" + Key(), type = "payment.succeeded", providerPaymentId, amount = 100m, currency = "SAR" });
+        var webhook = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments/webhook")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        webhook.Headers.Add("X-Signature", HmacWebhookSignatureVerifier.Sign(EtamidFactory.WebhookSecret, body));
+        (await _anon.SendAsync(webhook)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Funding already put the deal in inspection, with no address on it.
+        var detail = await DealDetail(buyer, id);
+        detail.GetProperty("status").GetString().Should().Be("inspection");
+        detail.GetProperty("shippingAddressText").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]
@@ -209,13 +336,16 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         });
         create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
         var id = (await Json(create)).GetProperty("data").GetProperty("id").GetInt64();
+        var addressId = await AddAddress(buyer, "البيت", "Riyadh");
 
-        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { paymentMethod = "apple_pay" });
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { paymentMethod = "apple_pay", shippingAddressId = addressId });
         accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
 
         // Detail: everything the app's deal screen shows.
         var detail = await DealDetail(buyer, id);
         detail.GetProperty("paymentMethod").GetString().Should().Be("apple_pay");
+        detail.GetProperty("shippingAddressId").GetInt64().Should().Be(addressId);
+        detail.GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
         detail.GetProperty("shippingCompanyName").GetString().Should().BeOneOf("أرامكس", "Aramex");
         detail.GetProperty("dealDetails").GetString().Should().Be("Buy a used phone, original, never opened.");
         detail.GetProperty("durationValue").GetInt32().Should().Be(3);

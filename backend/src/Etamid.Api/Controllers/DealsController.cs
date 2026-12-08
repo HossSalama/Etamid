@@ -69,9 +69,11 @@ public sealed class DealsController : BaseApiController
     public async Task<IActionResult> Get(long id, CancellationToken ct)
         => Respond(await Sender.Send(new GetDealQuery(id), ct));
 
-    // Accept takes an optional body: only the payment method the buyer picked
-    // (apple_pay / mada / wallet / card). An old client that sends no body is
-    // fine — the method stays unknown until funding.
+    // Accept takes an optional body: the payment method the buyer picked
+    // (apple_pay / mada / wallet / card) plus the delivery address the buyer
+    // picked on the accept page. The address is required when the deal needs
+    // shipping. An old client that sends no body is fine for a deal without
+    // shipping — the method stays unknown until funding.
     [HttpPost("{id:long}/accept")]
     public async Task<IActionResult> Accept(long id, AcceptDealCommand? command, CancellationToken ct)
         => Respond(await Sender.Send((command ?? new AcceptDealCommand(id)) with { DealId = id }, ct), "DEAL_ACCEPTED");
@@ -101,20 +103,22 @@ public sealed class DealsController : BaseApiController
         => Respond(await Sender.Send(new CancelDealEditCommand(id, editId), ct), "DEAL_EDIT_CANCELLED");
 
     [HttpPost("{id:long}/fund")]
-    public async Task<IActionResult> Fund(long id, CancellationToken ct)
-        => Respond(await Sender.Send(new FundDealCommand(id, IdempotencyKey), ct), "DEAL_FUNDING_STARTED");
+    public async Task<IActionResult> Fund(long id, FundDealCommand? command, CancellationToken ct)
+        => Respond(await Sender.Send((command ?? new FundDealCommand(id, IdempotencyKey)) with { DealId = id, IdempotencyKey = IdempotencyKey }, ct), "DEAL_FUNDING_STARTED");
 
     /// <summary>
     /// Fund a deal from the buyer's own wallet balance (the container, not
-    /// a bank account). The buyer must already have accepted the deal.
+    /// a bank account). Paying accepts a pending deal (same rules as the
+    /// accept endpoint, including the delivery address when the deal needs
+    /// shipping) instead of demanding a separate accept call.
     /// The X-Idempotency-Key header is optional here: when it is missing
     /// the server generates one key per deal, so a retry returns the same
     /// answer and never charges twice. A caller-supplied key still works
     /// exactly as on /fund.
     /// </summary>
     [HttpPost("{id:long}/fund-from-wallet")]
-    public async Task<IActionResult> FundFromWallet(long id, CancellationToken ct)
-        => Respond(await Sender.Send(new FundDealFromWalletCommand(id, WalletFundingKey(id)), ct), "DEAL_FUNDED_FROM_WALLET");
+    public async Task<IActionResult> FundFromWallet(long id, FundDealFromWalletCommand? command, CancellationToken ct)
+        => Respond(await Sender.Send((command ?? new FundDealFromWalletCommand(id, WalletFundingKey(id))) with { DealId = id, IdempotencyKey = WalletFundingKey(id) }, ct), "DEAL_FUNDED_FROM_WALLET");
 
     /// <summary>
     /// The key the wallet-funding call uses: the caller's header when it is
