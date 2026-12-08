@@ -33,7 +33,13 @@ public sealed class RequestInstallmentApprovalHandler(
 
         var installment = await CompanyDealSupport.FindInstallmentAsync(db, r.DealId, r.InstallmentId, ct);
         if (installment is null) return CompanyDealErrors.InstallmentNotFound;
-        if (installment.Status is not (InstallmentStatus.Scheduled or InstallmentStatus.Rejected))
+        // A late installment is not a dead one: overdue (and penalty-applied)
+        // installments can be sent for approval exactly like a rejected one,
+        // so the counterparty can approve and the money can be released.
+        // AwaitingApproval is deliberately left out here — an open request
+        // is not re-requested; see the maintenance guard that keeps it open.
+        if (installment.Status is not (InstallmentStatus.Scheduled or InstallmentStatus.Rejected
+                or InstallmentStatus.Overdue or InstallmentStatus.PenaltyApplied))
             return CompanyDealErrors.InvalidState;
 
         // The counterparty has ApprovalResponseDays to answer (7 when unset).

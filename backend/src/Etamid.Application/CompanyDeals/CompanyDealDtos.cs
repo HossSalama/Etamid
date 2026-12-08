@@ -164,7 +164,7 @@ public static class CompanyDealMapper
                 actions.Add("cancel");
                 break;
             case CompanyDealStatus.Active when isCreator:
-                if (installments.Any(i => i.Status is "scheduled" or "rejected"))
+                if (installments.Any(i => i.Status is "scheduled" or "rejected" or "overdue" or "penalty_applied"))
                     actions.Add("request_approval");
                 break;
             case CompanyDealStatus.Active when isCounterparty:
@@ -187,7 +187,8 @@ public static class CompanyDealMapper
         if (deal.Status != CompanyDealStatus.Active) return actions;
         var isCreator = viewerId == deal.CreatorUserId;
         var isCounterparty = deal.CounterpartyUserId == viewerId;
-        if (isCreator && i.Status is InstallmentStatus.Scheduled or InstallmentStatus.Rejected)
+        if (isCreator && i.Status is InstallmentStatus.Scheduled or InstallmentStatus.Rejected
+            or InstallmentStatus.Overdue or InstallmentStatus.PenaltyApplied)
             actions.Add("request_approval");
         if (isCounterparty && i.Status == InstallmentStatus.AwaitingApproval)
         {

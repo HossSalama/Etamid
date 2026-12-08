@@ -482,6 +482,92 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
+    public async Task Overdue_installment_can_be_requested_for_approval()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        var id = await CreateDraftWithOptions(creator, counterparty, 1000m, null, null, ("Only", 1000m, Due(0)));
+        await SubmitAndAccept(creator, counterparty, id);
+        var installment = await InstallmentIdOf(creator, id, 0);
+
+        // Nobody asked for approval in time: the maintenance run flips the
+        // installment to overdue. Before this fix there was no way back —
+        // request-approval only accepted scheduled or rejected.
+        factory.Clock.Advance(TimeSpan.FromDays(2));
+        try
+        {
+            await RunMaintenance();
+            var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            var row = detail.GetProperty("installments")[0];
+            row.GetProperty("status").GetString().Should().Be("overdue");
+            row.GetProperty("availableActions").EnumerateArray().Select(a => a.GetString())
+                .Should().Contain("request_approval");
+            detail.GetProperty("availableActions").EnumerateArray().Select(a => a.GetString())
+                .Should().Contain("request_approval");
+
+            // The creator asks late; the counterparty can still approve.
+            (await Post(creator.Client, $"/api/v1/company-deals/{id}/installments/{installment}/request-approval"))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            row = detail.GetProperty("installments")[0];
+            row.GetProperty("status").GetString().Should().Be("awaiting_approval");
+            row.GetProperty("approvalDeadlineAt").ValueKind.Should().NotBe(JsonValueKind.Null);
+
+            // The next maintenance run must not undo the open request.
+            await RunMaintenance();
+            detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("awaiting_approval");
+
+            var approve = await Post(counterparty.Client, $"/api/v1/company-deals/{id}/installments/{installment}/approve");
+            approve.StatusCode.Should().Be(HttpStatusCode.OK, await approve.Content.ReadAsStringAsync());
+            detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("approved");
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task Penalty_applied_installment_can_be_requested_for_approval()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(0)));
+        await SubmitAndAccept(creator, counterparty, id);
+        var installment = await InstallmentIdOf(creator, id, 0);
+
+        // Past the grace period the penalty applies (10% of the total 1000)
+        // and the installment becomes penalty_applied — still approvable.
+        factory.Clock.Advance(TimeSpan.FromDays(2));
+        try
+        {
+            var maintenance = await RunMaintenance();
+            maintenance.PenaltiesAppliedCount.Should().Be(1);
+
+            var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            var row = detail.GetProperty("installments")[0];
+            row.GetProperty("status").GetString().Should().Be("penalty_applied");
+            row.GetProperty("penaltyAmount").GetDecimal().Should().Be(100m);
+
+            (await Post(creator.Client, $"/api/v1/company-deals/{id}/installments/{installment}/request-approval"))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("awaiting_approval");
+
+            var approve = await Post(counterparty.Client, $"/api/v1/company-deals/{id}/installments/{installment}/approve");
+            approve.StatusCode.Should().Be(HttpStatusCode.OK, await approve.Content.ReadAsStringAsync());
+            detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("approved");
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+    }
+
+    [Fact]
     public async Task Penalty_applied_after_grace()
     {
         var creator = await NewCompany();

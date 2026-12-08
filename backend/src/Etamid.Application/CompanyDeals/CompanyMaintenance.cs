@@ -76,8 +76,14 @@ public sealed class RunCompanyInstallmentMaintenanceHandler(IApplicationDbContex
             var deal = candidate.Deal;
             if (fundedIds.Contains(installment.Id)) continue;
 
+            // An open approval request is not undone by the due date passing:
+            // the counterparty can still approve late, and a request made on
+            // an overdue installment would be pointless if the next run
+            // flipped it straight back. Same principle as pass 3, which
+            // keeps AwaitingApproval open past the response deadline.
             if (installment.Status != InstallmentStatus.Overdue
-                && installment.Status != InstallmentStatus.PenaltyApplied)
+                && installment.Status != InstallmentStatus.PenaltyApplied
+                && installment.Status != InstallmentStatus.AwaitingApproval)
             {
                 installment.Status = InstallmentStatus.Overdue;
                 overdue++;
@@ -117,7 +123,10 @@ public sealed class RunCompanyInstallmentMaintenanceHandler(IApplicationDbContex
                 Status = PenaltyStatus.Applied
             });
             existingPenalties.Add(installment.Id);
-            installment.Status = InstallmentStatus.PenaltyApplied;
+            // An open approval request keeps its status: the penalty attaches
+            // to it (like pass 3), it does not cancel it.
+            if (installment.Status != InstallmentStatus.AwaitingApproval)
+                installment.Status = InstallmentStatus.PenaltyApplied;
             penalties++;
 
             // The penalty is owed to the harmed party — the creator (payee) — not the platform.
