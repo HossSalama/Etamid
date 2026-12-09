@@ -135,7 +135,11 @@ public class DealBadgeTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         var remainingSeconds = badge.GetProperty("remainingSeconds").GetInt32();
         remainingSeconds.Should().BeGreaterThan(5 * 24 * 3600).And.BeLessThanOrEqualTo(6 * 24 * 3600);
         badge.GetProperty("color").GetString().Should().Be("green");
-        var days = remainingSeconds / (24 * 3600);
+        // remainingSeconds is ceiled while the text floors whole days: a
+        // remainder a hair under 6 days reads "5 days left" while
+        // remainingSeconds is exactly 518400, so subtract one second before
+        // flooring to match the text.
+        var days = (remainingSeconds - 1) / (24 * 3600);
         badge.GetProperty("text").GetString().Should().Be($"{days} days left");
 
         factory.Clock.Reset();

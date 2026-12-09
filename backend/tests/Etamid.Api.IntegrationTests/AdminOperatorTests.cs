@@ -211,7 +211,7 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
 
     // ------------------------------------------------------------------ withdrawals
     [Fact]
-    public async Task Withdrawal_approve_and_complete_fill_the_admin_id_and_write_audit_rows()
+    public async Task Withdrawal_approve_completes_at_once_and_writes_audit_rows()
     {
         var withdrawalId = await PendingWithdrawal();
         var admin = await AdminTestKit.CreateAsync(factory,
@@ -220,15 +220,21 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
         var list = await admin.Client.GetAsync("/api/v1/admin/withdrawals");
         list.StatusCode.Should().Be(HttpStatusCode.OK, await list.Content.ReadAsStringAsync());
 
+        // Approve-only flow: approval IS the completion — the payout is posted
+        // and the status is Completed at once, so the approve audit row runs
+        // Pending -> Completed, not Pending -> Approved.
         var approve = await Post(admin.Client, $"/api/v1/admin/withdrawals/{withdrawalId}/approve");
         approve.StatusCode.Should().Be(HttpStatusCode.OK, await approve.Content.ReadAsStringAsync());
         (await Db(db => db.WithdrawalRequests.AsNoTracking().Where(w => w.Id == withdrawalId).Select(w => w.ApprovedByAdminId).FirstAsync()))
             .Should().Be(admin.AdminId);
-        await AssertAudit("admin.withdrawal.approve", withdrawalId, admin.AdminId, "Pending", "Approved");
+        await AssertAudit("admin.withdrawal.approve", withdrawalId, admin.AdminId, "Pending", "Completed");
 
+        // The old second step is gone: a completed withdrawal cannot be
+        // completed again, and no complete audit row is written.
         var complete = await Post(admin.Client, $"/api/v1/admin/withdrawals/{withdrawalId}/complete", new { bankReference = "TRF-OP-1" });
         complete.StatusCode.Should().Be(HttpStatusCode.OK, await complete.Content.ReadAsStringAsync());
-        await AssertAudit("admin.withdrawal.complete", withdrawalId, admin.AdminId, "Approved", "Completed");
+        (await Code(complete)).Should().Be("WALLET_INVALID_STATE");
+        (await AuditRows("admin.withdrawal.complete", withdrawalId)).Should().BeEmpty();
 
         // Readable through the admin audit endpoint.
         var logs = await Data(await admin.Client.GetAsync("/admin/api/audit-logs?action=admin.withdrawal.approve"));
