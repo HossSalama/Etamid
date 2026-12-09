@@ -141,4 +141,17 @@ public class DealBadgeTests
     {
         DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(1), null, Now).Should().BeNull();
     }
+
+    [Fact]
+    public void Disputed_deal_has_no_badge_even_though_it_still_reads_inspection()
+    {
+        // A dispute no longer moves the deal out of Inspection, but its clock is
+        // frozen (auto-release is blocked), so a live countdown would mislead.
+        DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(9), Now.AddHours(2), Now, isDisputed: true)
+            .Should().BeNull();
+
+        // The same deal undisputed still counts down.
+        DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(9), Now.AddHours(2), Now, isDisputed: false)
+            .Should().NotBeNull();
+    }
 }

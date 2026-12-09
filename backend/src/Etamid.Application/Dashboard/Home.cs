@@ -6,6 +6,7 @@ using Etamid.Application.Deals;
 using Etamid.Application.Deals.Services;
 using Etamid.Application.Money;
 using Etamid.Domain.Deals;
+using Etamid.Domain.Disputes;
 using Etamid.SharedKernel;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -83,6 +84,14 @@ public sealed class GetHomeHandler(
             .Select(x => x.DealId)
             .ToHashSetAsync(ct);
 
+        // Deals with an open dispute (UnderReview / AwaitingInfo): the rate button
+        // stays hidden while one is open, even though the deal still reads Released.
+        var openDisputeDealIds = await db.Disputes.AsNoTracking()
+            .Where(x => dealIds.Contains(x.DealId)
+                && (x.Status == DisputeStatus.UnderReview || x.Status == DisputeStatus.AwaitingInfo))
+            .Select(x => x.DealId)
+            .ToHashSetAsync(ct);
+
         var imageFileIds = deals.Where(d => d.ImageFileId is not null).Select(d => d.ImageFileId!.Value)
             .Concat(others.Values.Where(o => o.AvatarFileId is not null).Select(o => o.AvatarFileId!.Value))
             .Distinct().ToList();
@@ -125,10 +134,10 @@ public sealed class GetHomeHandler(
             return new DealSummaryDto(
                 d.Id, d.Number, d.Title, d.Amount, d.Currency, ApiNames.Of(d.Status),
                 DealMapper.RoleOf(d, userId), other?.Name ?? string.Empty, other?.Code ?? string.Empty,
-                d.CreatedAt, DealActions.For(d, userId, now, pendingEdit, ratedDealIds.Contains(d.Id)), imageUrl,
+                d.CreatedAt, DealActions.For(d, userId, now, pendingEdit, ratedDealIds.Contains(d.Id), openDisputeDealIds.Contains(d.Id)), imageUrl,
                 d.NeedShipping, company?.NameAr, company?.NameEn, addressText, shippingLatitude, shippingLongitude,
                 otherId,
-                DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
+                DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now, d.IsDisputed),
                 store?.StoreName,
                 d.Description,
                 counterpartyAvatarUrl, other?.PhoneNormalized,

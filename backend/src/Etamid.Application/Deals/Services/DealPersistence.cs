@@ -2,6 +2,7 @@ using Etamid.Application.Common;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Deals;
 using Etamid.Domain.Deals;
+using Etamid.Domain.Disputes;
 using Etamid.Domain.Identity;
 using Etamid.Domain.Identity.ValueObjects;
 using Etamid.SharedKernel;
@@ -66,6 +67,14 @@ internal static class DealMapper
         var alreadyRated = d.Status == DealStatus.Released
             && await db.Ratings.AsNoTracking().AnyAsync(x => x.DealId == d.Id, ct);
 
+        // Whether a dispute is OPEN right now: the rate button stays hidden while
+        // one is open (a resolved dispute does not hide it). An open dispute
+        // always sets IsDisputed, so this query only runs for disputed deals.
+        var hasOpenDispute = d.IsDisputed
+            && await db.Disputes.AsNoTracking().AnyAsync(
+                x => x.DealId == d.Id
+                    && (x.Status == DisputeStatus.UnderReview || x.Status == DisputeStatus.AwaitingInfo), ct);
+
         var (companyAr, companyEn, addressText, shippingLatitude, shippingLongitude) =
             await ShippingInfoAsync(db, d, ct);
 
@@ -101,9 +110,9 @@ internal static class DealMapper
             d.CreatedAt, d.RespondDeadlineAt, d.AcceptedAt, d.FundedAt, d.DeliveredAt,
             d.InspectionEndsAt, d.CompletedAt, d.ExpiresAt,
             d.ContractHash, pendingEdit is null ? null : MapEdit(pendingEdit, d),
-            DealActions.For(d, viewerId, now, pendingEdit, alreadyRated), timeline, imageUrl, imageUrl,
+            DealActions.For(d, viewerId, now, pendingEdit, alreadyRated, hasOpenDispute), timeline, imageUrl, imageUrl,
             companyAr, companyEn, addressText, shippingLatitude, shippingLongitude,
-            DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
+            DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now, d.IsDisputed),
             d.DealDetails, walletAvailableBalance,
             rejectReason, d.RejectNote,
             shippingCompanyName, d.PaymentMethodCode);

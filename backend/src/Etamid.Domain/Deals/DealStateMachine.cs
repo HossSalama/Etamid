@@ -15,13 +15,14 @@ public static class DealStateMachine
         // stay in the enum only so old rows and history still read.
         [DealStatus.Funded] = [],
         [DealStatus.InDelivery] = [],
-        [DealStatus.Inspection] = [DealStatus.Released, DealStatus.Disputed],
+        [DealStatus.Inspection] = [DealStatus.Released, DealStatus.Disputed, DealStatus.RefundPending],
         [DealStatus.Disputed] = [DealStatus.Released, DealStatus.RefundPending],
         [DealStatus.RefundPending] = [DealStatus.Refunded],
-        // Released is terminal EXCEPT for the post-completion dispute window: within
-        // 3 days of completion the buyer may open a dispute, moving the deal back to
-        // Disputed (from where it returns to Released or RefundPending on resolution).
-        [DealStatus.Released] = [DealStatus.Disputed],
+        // Released is terminal EXCEPT for dispute resolution: a dispute no longer
+        // moves the deal anywhere (Dec 2026 — the deal stays in its tab while a
+        // dispute is open), but resolving one may still refund it, moving it to
+        // RefundPending. The Disputed entries stay so old rows still resolve.
+        [DealStatus.Released] = [DealStatus.Disputed, DealStatus.RefundPending],
         [DealStatus.Rejected] = [],
         [DealStatus.Cancelled] = [],
         [DealStatus.Expired] = [],

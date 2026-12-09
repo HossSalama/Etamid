@@ -4,6 +4,7 @@ using Etamid.Domain.Deals;
 using Etamid.Domain.Disputes;
 using Etamid.Domain.Identity;
 using Etamid.Domain.Money;
+using Etamid.Domain.Support;
 using Etamid.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,7 +22,11 @@ public sealed class DisputeExecutionService(IApplicationDbContext db, EscrowLedg
         Deal deal, Dispute dispute, DisputeResolution resolution, int? sellerPercent, CreatedByType createdBy, CancellationToken ct)
     {
         if (!DisputeMapper.IsOpen(dispute.Status)) return DisputeErrors.AlreadyResolved;
-        if (deal.Status != DealStatus.Disputed || !deal.IsDisputed) return DisputeErrors.InvalidState;
+        // Since Dec 2026 a dispute no longer moves the deal: it stays Inspection or
+        // Released while open (old rows are still Disputed). What marks a disputed
+        // deal is IsDisputed, not the status.
+        if (deal.Status is not (DealStatus.Inspection or DealStatus.Released or DealStatus.Disputed) || !deal.IsDisputed)
+            return DisputeErrors.InvalidState;
         if (!deal.IsContractIntact()) return DealErrors.ContractTampered;
 
         var hold = await db.EscrowHolds.FirstOrDefaultAsync(h => h.DealId == deal.Id, ct);
@@ -110,6 +115,19 @@ public sealed class DisputeExecutionService(IApplicationDbContext db, EscrowLedg
         dispute.ResolvedAt = now;
         // ResolvedByAdminId stays null: it points at Cycle 9 AdminUsers, not app users
         // (same as the wallet's ApprovedByAdminId and the company waiver's WaivedByAdminId).
+
+        // The dispute's support ticket mirrors its lifecycle: it closes with the
+        // dispute. It is found by the dispute number in its subject (one dispute per
+        // deal, so at most one auto-created ticket per deal); tickets the user opened
+        // himself about the same deal have their own subject and stay untouched.
+        var tickets = await db.SupportTickets
+            .Where(t => t.DealId == deal.Id && t.Status != TicketStatus.Closed && t.Subject.Contains(dispute.Number))
+            .ToListAsync(ct);
+        foreach (var ticket in tickets)
+        {
+            ticket.Status = TicketStatus.Closed;
+            ticket.ClosedAt = now;
+        }
 
         return new DisputeExecutionDto(
             dispute.Id, dispute.Number, ApiNames.Of(resolution),

@@ -149,12 +149,14 @@ public class DealDomainTests
 
     // ---------------------------------------------------------------- dispute freezes release
     [Fact]
-    public void Dispute_stops_buyer_release_and_auto_release()
+    public void Dispute_stops_buyer_release_and_auto_release_but_keeps_the_deal_in_place()
     {
         var deal = Inspecting();
         deal.OpenDispute(Buyer, T0.AddHours(2)).IsSuccess.Should().BeTrue();
 
-        deal.Status.Should().Be(DealStatus.Disputed);
+        // Dec 2026: the deal stays Inspection — it no longer moves to Disputed —
+        // and still offers no way to release the money while the dispute is open.
+        deal.Status.Should().Be(DealStatus.Inspection);
         deal.IsDisputed.Should().BeTrue();
         deal.AutoRelease(T0.AddDays(10)).Error.Code.Should().Be("DEAL_DISPUTED");
         deal.ConfirmReceipt(Buyer, T0.AddDays(10)).Error.Code.Should().Be("DEAL_DISPUTED");
@@ -184,8 +186,54 @@ public class DealDomainTests
         deal.ConfirmReceipt(Buyer, T0.AddHours(2)).IsFailure.Should().BeTrue();
         deal.AutoRelease(T0.AddDays(5)).IsFailure.Should().BeTrue();
 
-        // The post-completion dispute window: 3 days from completion.
+        // The post-completion dispute window: 3 days from completion. The deal
+        // stays Released while the dispute is open (Dec 2026).
         deal.OpenDispute(Buyer, T0.AddHours(2)).IsSuccess.Should().BeTrue();
+        deal.Status.Should().Be(DealStatus.Released);
+        deal.IsDisputed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Dispute_resolution_from_inspection_moves_to_released_or_refunded()
+    {
+        var released = Inspecting();
+        released.OpenDispute(Buyer, T0.AddHours(2)).IsSuccess.Should().BeTrue();
+        released.ResolveDisputeRelease(T0.AddHours(3)).IsSuccess.Should().BeTrue();
+        released.Status.Should().Be(DealStatus.Released);
+
+        var refunded = Inspecting();
+        refunded.OpenDispute(Buyer, T0.AddHours(2)).IsSuccess.Should().BeTrue();
+        refunded.ResolveDisputeRefund(T0.AddHours(3)).IsSuccess.Should().BeTrue();
+        refunded.Status.Should().Be(DealStatus.Refunded);
+    }
+
+    [Fact]
+    public void Dispute_resolution_from_released_stays_released_or_refunds()
+    {
+        var released = Inspecting();
+        released.ConfirmReceipt(Buyer, T0.AddHours(1)).IsSuccess.Should().BeTrue();
+        released.OpenDispute(Buyer, T0.AddHours(2)).IsSuccess.Should().BeTrue();
+        released.ResolveDisputeRelease(T0.AddHours(3)).IsSuccess.Should().BeTrue();
+        released.Status.Should().Be(DealStatus.Released);
+
+        var refunded = Inspecting();
+        refunded.ConfirmReceipt(Buyer, T0.AddHours(1)).IsSuccess.Should().BeTrue();
+        refunded.OpenDispute(Buyer, T0.AddHours(2)).IsSuccess.Should().BeTrue();
+        refunded.ResolveDisputeRefund(T0.AddHours(3)).IsSuccess.Should().BeTrue();
+        refunded.Status.Should().Be(DealStatus.Refunded);
+    }
+
+    [Fact]
+    public void Dispute_resolution_without_an_open_dispute_is_refused()
+    {
+        var inspecting = Inspecting();
+        inspecting.ResolveDisputeRelease(T0.AddHours(2)).IsFailure.Should().BeTrue();
+        inspecting.ResolveDisputeRefund(T0.AddHours(2)).IsFailure.Should().BeTrue();
+
+        var released = Inspecting();
+        released.ConfirmReceipt(Buyer, T0.AddHours(1)).IsSuccess.Should().BeTrue();
+        released.ResolveDisputeRelease(T0.AddHours(2)).IsFailure.Should().BeTrue();
+        released.ResolveDisputeRefund(T0.AddHours(2)).IsFailure.Should().BeTrue();
     }
 
     [Fact]
@@ -204,7 +252,9 @@ public class DealStateMachineTests
     [InlineData(DealStatus.AwaitingFunding, DealStatus.Inspection)]
     [InlineData(DealStatus.Inspection, DealStatus.Released)]
     [InlineData(DealStatus.Inspection, DealStatus.Disputed)]
+    [InlineData(DealStatus.Inspection, DealStatus.RefundPending)]
     [InlineData(DealStatus.Released, DealStatus.Disputed)]
+    [InlineData(DealStatus.Released, DealStatus.RefundPending)]
     [InlineData(DealStatus.PendingAcceptance, DealStatus.Rejected)]
     [InlineData(DealStatus.RefundPending, DealStatus.Refunded)]
     public void Legal_moves_are_allowed(DealStatus from, DealStatus to)
@@ -226,7 +276,7 @@ public class DealStateMachineTests
     [Fact]
     public void Terminal_states_have_no_exit()
     {
-        // Released is not terminal anymore: within 3 days of completion it may go to Disputed.
+        // Released is not terminal anymore: resolving a dispute may refund it.
         foreach (var s in new[] { DealStatus.Rejected, DealStatus.Cancelled, DealStatus.Expired, DealStatus.Refunded })
             DealStateMachine.IsTerminal(s).Should().BeTrue();
     }

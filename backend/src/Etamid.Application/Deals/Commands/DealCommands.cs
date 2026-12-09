@@ -1,3 +1,4 @@
+using Etamid.Application.Common;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Deals.Services;
@@ -8,6 +9,7 @@ using Etamid.Domain.Disputes;
 using Etamid.Domain.Files;
 using Etamid.Domain.Money;
 using Etamid.Domain.Notifications;
+using Etamid.Domain.Support;
 using Etamid.SharedKernel;
 using FluentValidation;
 using MediatR;
@@ -256,8 +258,9 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
         // Only the buyer opens a dispute (design decision, 16 Nov 2026).
         if (userId != deal.BuyerId) return DealErrors.NotAllowed;
 
-        if (!await db.Lookups.AnyAsync(l => l.Id == r.ReasonId && l.Type == "dispute_reason" && l.IsActive, ct))
-            return Error.Validation("INVALID_VALUE", "reasonId");
+        var reason = await db.Lookups.FirstOrDefaultAsync(
+            l => l.Id == r.ReasonId && l.Type == "dispute_reason" && l.IsActive, ct);
+        if (reason is null) return Error.Validation("INVALID_VALUE", "reasonId");
 
         // Attachments uploaded for this dispute (purpose "dispute", still unattached):
         // every id must parse, exist, and belong to the buyer, otherwise nothing opens.
@@ -282,7 +285,8 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
         var hold = await db.EscrowHolds.FirstOrDefaultAsync(h => h.DealId == deal.Id, ct);
         var now = clock.UtcNow;
 
-        // From here on nothing releases this money automatically: the deal is Disputed and the hold is frozen.
+        // From here on nothing releases this money automatically: the deal is flagged
+        // IsDisputed (its status stays Inspection / Released) and the hold is frozen.
         var opened = deal.OpenDispute(userId, now);
         if (opened.IsFailure) return opened.Error;
         if (hold is null) return DealErrors.EscrowNotHeld;
@@ -327,17 +331,46 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
             "NOTIF_DISPUTE_UPDATE_TITLE", "NOTIF_DISPUTE_UPDATE_BODY", deal.Title,
             dealId: deal.Id, disputeId: dispute.Id);
 
+        // The dispute also opens a support ticket linked to the deal, so the user
+        // finds it under his requests and the admin in the support list (Dec 2026).
+        // The dispute itself stays: it owns the money execution, the reason, the
+        // messages and the resolution — the ticket is only the window into it.
+        // The dispute number is part of the subject: it marks the ticket as
+        // dispute-originated (the ticket has no dispute flag) and is how the
+        // ticket is found again to close it when the dispute closes.
+        var ticket = new SupportTicket
+        {
+            Number = "TMP-" + Guid.NewGuid().ToString("N")[..8],
+            UserId = userId,
+            DealId = deal.Id,
+            SubjectId = null,
+            Subject = $"{LanguageHelper.Pick("نزاع", "Dispute")} {dispute.Number}: " +
+                      LanguageHelper.Pick(reason.NameAr, reason.NameEn),
+            Message = r.Details.Trim(),
+            Status = TicketStatus.Open
+        };
+        db.SupportTickets.Add(ticket);
+
         var saved = await db.SaveGuardedAsync(ct);
+        if (saved.IsFailure) return saved.Error;
+
+        // Number is unique and the id is only known after the insert: SUP-{id}
+        // once the row exists (same pattern as SupportTicketCreation.InsertAsync).
+        ticket.Number = $"SUP-{ticket.Id:D6}";
+        db.SupportTicketMessages.Add(new SupportTicketMessage
+        {
+            TicketId = ticket.Id,
+            SenderType = TicketSenderType.User,
+            SenderUserId = userId,
+            Message = r.Details.Trim()
+        });
+        saved = await db.SaveGuardedAsync(ct);
         if (saved.IsFailure) return saved.Error;
 
         // The open response carries the same created-at and reason names the
         // detail endpoint already returns: the reason names come from the
-        // dispute_reason lookup row, not from the dispute itself.
-        var reason = await db.Lookups.AsNoTracking()
-            .Where(l => l.Id == r.ReasonId)
-            .Select(l => new { l.NameAr, l.NameEn })
-            .FirstOrDefaultAsync(ct);
-
-        return new DisputeDto(dispute.Id, dispute.Number, deal.Id, ApiNames.Of(dispute.Status), dispute.CreatedAt, reason?.NameAr, reason?.NameEn);
+        // dispute_reason lookup row, already loaded above for validation
+        // (no second query needed — the row was fetched to validate reasonId).
+        return new DisputeDto(dispute.Id, dispute.Number, deal.Id, ApiNames.Of(dispute.Status), dispute.CreatedAt, reason.NameAr, reason.NameEn);
     }
 }

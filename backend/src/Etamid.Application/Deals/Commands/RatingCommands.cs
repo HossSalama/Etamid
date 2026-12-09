@@ -2,6 +2,7 @@ using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Deals.Services;
 using Etamid.Domain.Deals;
+using Etamid.Domain.Disputes;
 using Etamid.Domain.Identity;
 using Etamid.SharedKernel;
 using FluentValidation;
@@ -36,6 +37,13 @@ public sealed class RateDealHandler(IApplicationDbContext db, ICurrentUser curre
         if (deal is null || !deal.IsParticipant(userId)) return DealErrors.NotFound;
         if (deal.BuyerId != userId) return DealErrors.NotAllowed;
         if (deal.Status != DealStatus.Released) return DealErrors.InvalidState;
+        // A dispute no longer moves the deal out of Released, so the status check
+        // above no longer hides rating mid-dispute: block it explicitly while one
+        // is open. A resolved dispute does not block rating (as before).
+        if (await db.Disputes.AsNoTracking().AnyAsync(
+                x => x.DealId == deal.Id
+                    && (x.Status == DisputeStatus.UnderReview || x.Status == DisputeStatus.AwaitingInfo), ct))
+            return DealErrors.Disputed;
         if (await db.Ratings.AnyAsync(x => x.DealId == deal.Id, ct)) return DealErrors.RatingAlreadyExists;
 
         var seller = await db.Users.FirstOrDefaultAsync(u => u.Id == deal.SellerId, ct);

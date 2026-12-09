@@ -18,6 +18,9 @@ public sealed record DealBadgeDto(string Text, string Color, int RemainingSecond
 /// refund-pending are frozen; released and beyond are done). The Funded /
 /// InDelivery branches below are kept for old rows only: since the deliver
 /// step was removed (Dec 2026) funding moves a deal straight to Inspection.
+/// <paramref name="isDisputed"/> freezes the badge too: since Dec 2026 a
+/// dispute no longer moves the deal out of Inspection, but auto-release is
+/// blocked while one is open, so a live countdown would be misleading.
 /// </summary>
 public static class DealBadge
 {
@@ -25,8 +28,11 @@ public static class DealBadge
     private static readonly TimeSpan RedWithin = TimeSpan.FromHours(6);
 
     public static DealBadgeDto? For(
-        DealStatus status, TimeSpan duration, DateTime? inspectionEndsAt, DateTime now)
+        DealStatus status, TimeSpan duration, DateTime? inspectionEndsAt, DateTime now, bool isDisputed = false)
     {
+        // A disputed deal shows no countdown: its clock is frozen, not running.
+        if (isDisputed) return null;
+
         TimeSpan? remaining = status switch
         {
             DealStatus.PendingAcceptance => duration,

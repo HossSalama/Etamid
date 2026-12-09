@@ -40,9 +40,13 @@ public static class DealActions
     /// other party may approve/reject it, and nobody may propose another while
     /// one is open. Cancel is available to either party before any money moves.
     /// <paramref name="alreadyRated"/> hides the rate action once the buyer has
-    /// rated this deal (one rating per deal).
+    /// rated this deal (one rating per deal). <paramref name="hasOpenDispute"/>
+    /// hides the rate action while a dispute is open: a dispute no longer moves
+    /// the deal out of Released, so without it the buyer could rate mid-dispute
+    /// (before Dec 2026 the Disputed status hid every action). A resolved dispute
+    /// does not hide it — the buyer may still rate after the dispute closes.
     /// </summary>
-    public static IReadOnlyList<string> For(Deal deal, long userId, DateTime now, DealEditRequest? pendingEdit, bool alreadyRated = false)
+    public static IReadOnlyList<string> For(Deal deal, long userId, DateTime now, DealEditRequest? pendingEdit, bool alreadyRated = false, bool hasOpenDispute = false)
     {
         var actions = new List<string>();
         var isBuyer = userId == deal.BuyerId;
@@ -76,15 +80,18 @@ public static class DealActions
                 actions.Add("cancel");
                 break;
             case DealStatus.Released when isBuyer:
-                if (!alreadyRated) actions.Add("rate");
+                if (!alreadyRated && !hasOpenDispute) actions.Add("rate");
                 // Post-completion dispute: the button lives 3 days from completion, then it goes away.
                 if (!deal.IsDisputed && deal.CompletedAt is { } completed
                     && now <= completed.AddDays(Deal.PostCompletionDisputeWindowDays)) actions.Add("dispute");
                 break;
             case DealStatus.Inspection:
-                if (isBuyer) actions.Add("release");
+                // A dispute no longer moves the deal, so IsDisputed is what hides the
+                // buttons: while one is open the buyer can neither release nor open
+                // another dispute (one dispute per deal, forever).
+                if (isBuyer && !deal.IsDisputed) actions.Add("release");
                 // Only the buyer opens a dispute (design decision, 16 Nov 2026).
-                if (isBuyer && deal.InspectionEndsAt is { } ends && now <= ends) actions.Add("dispute");
+                if (isBuyer && !deal.IsDisputed && deal.InspectionEndsAt is { } ends && now <= ends) actions.Add("dispute");
                 break;
         }
 

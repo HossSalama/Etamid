@@ -4,7 +4,9 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Etamid.Application.Common.Interfaces;
+using Etamid.Application.Deals.Commands;
 using Etamid.Infrastructure.Payments;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,6 +20,10 @@ namespace Etamid.Api.IntegrationTests;
 /// from the buyer, and sends the documents to the buyer for court when they
 /// cannot agree. Money still moves through the escrow ledger when an agreement
 /// is executed (full release / full refund / partial split).
+/// Since Dec 2026 a dispute no longer moves the deal: an Inspection deal stays
+/// Inspection, a Released deal stays Released, until the resolution moves it to
+/// Released or Refunded — and opening one also opens a support ticket linked to
+/// the deal, which closes when the dispute closes.
 /// </summary>
 public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 {
@@ -213,7 +219,7 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         detail.GetProperty("openedById").GetInt64().Should().Be(await UserIdOf(buyer.Phone));
         detail.GetProperty("againstUserId").GetInt64().Should().Be(await UserIdOf(seller.Phone));
         detail.GetProperty("role").GetString().Should().Be("buyer");
-        (await DealStatusOf(buyer, dealId)).Should().Be("disputed");
+        (await DealStatusOf(buyer, dealId)).Should().Be("inspection");
     }
 
     [Fact]
@@ -428,6 +434,7 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(550m);
         (await WalletBalanceOf(await UserIdOf(buyer.Phone))).Should().Be(400m);
         (await DisputeTransactionCount(dealId)).Should().Be(1);
+        (await DealStatusOf(buyer, dealId)).Should().Be("released");
 
         var replay = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/execute-agreement",
             new { resolution = "Partial", sellerPercent = 60, note = "The parties agreed on a 60/40 split." });
@@ -492,7 +499,7 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         sellerView.GetProperty("messages").GetArrayLength().Should().Be(0);
 
         (await DisputeTransactionCount(dealId)).Should().Be(0);
-        (await DealStatusOf(buyer, dealId)).Should().Be("disputed");
+        (await DealStatusOf(buyer, dealId)).Should().Be("inspection");
 
         // Once the agreement is executed and the dispute closes, sending documents is refused.
         var executed = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/execute-agreement",
@@ -543,7 +550,7 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         (await AvailableActionsOf(buyer, dealId)).Should().Contain("dispute");
 
         var disputeId = await OpenDispute(buyer, dealId);
-        (await DealStatusOf(buyer, dealId)).Should().Be("disputed");
+        (await DealStatusOf(buyer, dealId)).Should().Be("released");
 
         var detail = await Data(await buyer.Client.GetAsync($"/api/v1/deals/{dealId}/dispute"));
         detail.GetProperty("id").GetInt64().Should().Be(disputeId);
@@ -633,6 +640,7 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(550m);
         (await WalletBalanceOf(await UserIdOf(buyer.Phone))).Should().Be(400m);
         (await PostReleaseDisputeTransactionCount(dealId)).Should().Be(1);
+        (await DealStatusOf(buyer, dealId)).Should().Be("released");
     }
 
     [Fact]
@@ -658,5 +666,159 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         (await WalletBalanceOf(await UserIdOf(buyer.Phone))).Should().Be(0m);
         (await PostReleaseDisputeTransactionCount(dealId)).Should().Be(0);
         (await DealStatusOf(buyer, dealId)).Should().Be("released");
+    }
+
+    private static async Task<JsonElement> MyTickets(Party who, string status)
+        => await Data(await who.Client.GetAsync($"/api/v1/support/tickets?status={status}"));
+
+    private static async Task<JsonElement> TicketDetail(Party who, long ticketId)
+        => await Data(await who.Client.GetAsync($"/api/v1/support/tickets/{ticketId}"));
+
+    private static JsonElement TicketWithSubject(JsonElement tickets, string fragment)
+        => tickets.EnumerateArray().First(t => t.GetProperty("subject").GetString()!.Contains(fragment));
+
+    private static async Task<IReadOnlyList<long>> DealIdsInTab(Party who, string tab)
+        => (await Data(await who.Client.GetAsync("/api/v1/deals?tab=" + tab)))
+            .EnumerateArray().Select(i => i.GetProperty("id").GetInt64()).ToList();
+
+    // ------------------------------------------------------------------ dispute stays in place (Dec 2026)
+
+    [Fact]
+    public async Task Dispute_keeps_inspection_deal_in_place_and_opens_a_support_ticket()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await InspectionDeal(buyer, seller);
+
+        // Before the dispute: the buyer can release or dispute, and the badge counts down.
+        (await AvailableActionsOf(buyer, dealId)).Should().BeEquivalentTo(["release", "dispute"]);
+        var before = await Data(await buyer.Client.GetAsync($"/api/v1/deals/{dealId}"));
+        before.GetProperty("badge").ValueKind.Should().NotBe(JsonValueKind.Null);
+
+        await OpenDispute(buyer, dealId);
+
+        // The deal stays Inspection — in the In Progress tab, not Completed — and
+        // offers no actions while the dispute is open; the badge freezes too.
+        (await DealStatusOf(buyer, dealId)).Should().Be("inspection");
+        (await DealIdsInTab(buyer, "in_progress")).Should().Contain(dealId);
+        (await DealIdsInTab(buyer, "completed")).Should().NotContain(dealId);
+        (await AvailableActionsOf(buyer, dealId)).Should().BeEmpty();
+        var during = await Data(await buyer.Client.GetAsync($"/api/v1/deals/{dealId}"));
+        during.GetProperty("badge").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // The dispute is visible under the buyer's requests, linked to the deal.
+        var ticket = TicketWithSubject(await MyTickets(buyer, "open"), $"DSP-{dealId:D6}");
+        var ticketDetail = await TicketDetail(buyer, ticket.GetProperty("id").GetInt64());
+        ticketDetail.GetProperty("dealId").GetInt64().Should().Be(dealId);
+        ticketDetail.GetProperty("status").GetString().Should().Be("open");
+        ticketDetail.GetProperty("messages").GetArrayLength().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Dispute_after_completion_keeps_deal_completed_and_opens_a_support_ticket()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await ReleasedDeal(buyer, seller);
+
+        (await AvailableActionsOf(buyer, dealId)).Should().Contain("dispute");
+
+        await OpenDispute(buyer, dealId);
+
+        // The deal stays Released — in the Completed tab — and offers no actions
+        // while the dispute is open: no rate, and no second dispute.
+        (await DealStatusOf(buyer, dealId)).Should().Be("released");
+        (await DealIdsInTab(buyer, "completed")).Should().Contain(dealId);
+        (await DealIdsInTab(buyer, "in_progress")).Should().NotContain(dealId);
+        (await AvailableActionsOf(buyer, dealId)).Should().BeEmpty();
+
+        var ticket = TicketWithSubject(await MyTickets(buyer, "open"), $"DSP-{dealId:D6}");
+        (await TicketDetail(buyer, ticket.GetProperty("id").GetInt64()))
+            .GetProperty("dealId").GetInt64().Should().Be(dealId);
+    }
+
+    [Fact]
+    public async Task Release_rating_and_auto_release_blocked_while_dispute_open_then_rating_allowed_after_resolution()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await InspectionDeal(buyer, seller);
+        await OpenDispute(buyer, dealId);
+
+        // Manual release is refused while the dispute is open.
+        var release = await Post(buyer.Client, $"/api/v1/deals/{dealId}/release", null, Key());
+        release.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(release)).Should().Be("DEAL_DISPUTED");
+
+        // The automatic release is refused too: the sweep never lists the deal,
+        // and a direct auto-release attempt fails.
+        factory.Clock.Advance(TimeSpan.FromHours(25));
+        try
+        {
+            using var scope = factory.Services.CreateScope();
+            var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+            var due = await sender.Send(new GetDueDealsQuery());
+            due.IsSuccess.Should().BeTrue(due.Error.Code);
+            due.Value.ReleaseDealIds.Should().NotContain(dealId);
+            var auto = await sender.Send(new AutoReleaseDealCommand(dealId));
+            auto.IsFailure.Should().BeTrue();
+            auto.Error.Code.Should().Be("DEAL_DISPUTED");
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+
+        // Once the dispute resolves to the seller, the deal is released and the
+        // buyer may rate it (as before: a resolved dispute does not block rating).
+        var admin = await AdminOperator();
+        var disputeId = await DisputeIdOf(buyer, dealId);
+        var executed = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/execute-agreement",
+            new { resolution = "ReleaseSeller", note = "The buyer and the seller agreed the seller keeps the amount." });
+        executed.StatusCode.Should().Be(HttpStatusCode.OK, await executed.Content.ReadAsStringAsync());
+        (await DealStatusOf(buyer, dealId)).Should().Be("released");
+        (await AvailableActionsOf(buyer, dealId)).Should().Contain("rate");
+
+        var rating = await Post(buyer.Client, $"/api/v1/deals/{dealId}/rating", new { stars = 5 });
+        rating.StatusCode.Should().Be(HttpStatusCode.Created, await rating.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Rating_is_blocked_while_post_completion_dispute_open()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await ReleasedDeal(buyer, seller);
+        await OpenDispute(buyer, dealId);
+
+        var rating = await Post(buyer.Client, $"/api/v1/deals/{dealId}/rating", new { stars = 5 });
+        rating.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(rating)).Should().Be("DEAL_DISPUTED");
+    }
+
+    [Fact]
+    public async Task Ticket_closes_when_dispute_resolves()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await InspectionDeal(buyer, seller);
+        await OpenDispute(buyer, dealId);
+
+        var ticket = TicketWithSubject(await MyTickets(buyer, "open"), $"DSP-{dealId:D6}");
+        var ticketId = ticket.GetProperty("id").GetInt64();
+
+        var admin = await AdminOperator();
+        var disputeId = await DisputeIdOf(buyer, dealId);
+        var executed = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/execute-agreement",
+            new { resolution = "RefundBuyer", note = "The buyer and the seller agreed on a full refund." });
+        executed.StatusCode.Should().Be(HttpStatusCode.OK, await executed.Content.ReadAsStringAsync());
+
+        // The ticket closed with the dispute: gone from open, present in closed.
+        (await MyTickets(buyer, "open")).EnumerateArray()
+            .Select(t => t.GetProperty("subject").GetString()!)
+            .Should().NotContain(s => s.Contains($"DSP-{dealId:D6}"));
+        var closed = TicketWithSubject(await MyTickets(buyer, "closed"), $"DSP-{dealId:D6}");
+        closed.GetProperty("id").GetInt64().Should().Be(ticketId);
+        (await TicketDetail(buyer, ticketId)).GetProperty("status").GetString().Should().Be("closed");
     }
 }

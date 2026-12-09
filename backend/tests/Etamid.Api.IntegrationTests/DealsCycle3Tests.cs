@@ -426,7 +426,8 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         (await Post(buyer.Client, $"/api/v1/deals/{id}/dispute", new { reasonId = DisputeReason, details = "x" }))
             .StatusCode.Should().Be(HttpStatusCode.Created, "the buyer may open a dispute during inspection");
 
-        (await StatusOf(buyer, id)).Should().Be("disputed");
+        // Dec 2026: the deal stays Inspection while the dispute is open.
+        (await StatusOf(buyer, id)).Should().Be("inspection");
         (await LedgerOf(id)).Transactions.Should().ContainSingle(t => t.Type == LedgerTransactionType.EscrowFunding);
 
         // A stranger gets NOT_FOUND everywhere, so deal ids cannot be probed.
@@ -633,7 +634,9 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
 
         var dispute = await Post(buyer.Client, $"/api/v1/deals/{id}/dispute", new { reasonId = DisputeReason, details = "Item not as described" });
         dispute.StatusCode.Should().Be(HttpStatusCode.Created, await dispute.Content.ReadAsStringAsync());
-        (await StatusOf(buyer, id)).Should().Be("disputed");
+        // Dec 2026: the deal stays Inspection while the dispute is open; what freezes
+        // is the escrow hold (below), not the deal status.
+        (await StatusOf(buyer, id)).Should().Be("inspection");
         (await Db(db => db.EscrowHolds.AsNoTracking().Where(h => h.DealId == id).Select(h => h.Status).FirstAsync()))
             .Should().Be(EscrowStatus.FrozenDispute);
 

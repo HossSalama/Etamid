@@ -278,6 +278,10 @@ public sealed class Deal : AuditableEntity<long>
     /// During inspection the buyer disputes before the inspection deadline; after completion
     /// the buyer has <see cref="PostCompletionDisputeWindowDays"/> days from <see cref="CompletedAt"/>
     /// — the money is already with the seller, so the dispute no longer freezes escrow.
+    /// The deal itself does NOT move: it stays Inspection (or Released) while the dispute
+    /// is open, so it stays in its tab (Dec 2026). Only the resolution moves it, to
+    /// Released or Refunded. <see cref="IsDisputed"/> is what freezes release, and it
+    /// is never cleared — one dispute per deal, forever.
     /// </summary>
     public Result OpenDispute(long actorId, DateTime now)
     {
@@ -296,26 +300,31 @@ public sealed class Deal : AuditableEntity<long>
 
         IsDisputed = true;
         DisputedAt = now;
-        Move(DealStatus.Disputed, actorId, actorId == BuyerId ? ActorType.Buyer : ActorType.Seller, null);
         return Result.Success();
     }
 
-    /// <summary>Dispute decision: the money goes to the seller in full.</summary>
+    /// <summary>Dispute decision: the money goes to the seller in full. Accepts the
+    /// in-place statuses (Inspection / Released) as well as old Disputed rows; a deal
+    /// that is already Released stays Released (Released -&gt; Released is not a move).</summary>
     public Result ResolveDisputeRelease(DateTime now)
     {
-        if (!IsDisputed || Status != DealStatus.Disputed) return DealErrors.InvalidState;
+        if (!IsDisputed || Status is not (DealStatus.Inspection or DealStatus.Released or DealStatus.Disputed))
+            return DealErrors.InvalidState;
 
         // A dispute opened after completion already has a CompletedAt: keep the original
         // completion time instead of overwriting it with the resolution time.
         CompletedAt ??= now;
-        Move(DealStatus.Released, null, ActorType.Admin, null);
+        if (Status != DealStatus.Released)
+            Move(DealStatus.Released, null, ActorType.Admin, null);
         return Result.Success();
     }
 
-    /// <summary>Dispute decision: the money goes back to the buyer in full (via RefundPending, as the state machine requires).</summary>
+    /// <summary>Dispute decision: the money goes back to the buyer in full (via RefundPending, as the state machine requires).
+    /// Accepts the in-place statuses (Inspection / Released) as well as old Disputed rows.</summary>
     public Result ResolveDisputeRefund(DateTime now)
     {
-        if (!IsDisputed || Status != DealStatus.Disputed) return DealErrors.InvalidState;
+        if (!IsDisputed || Status is not (DealStatus.Inspection or DealStatus.Released or DealStatus.Disputed))
+            return DealErrors.InvalidState;
 
         CompletedAt = now;
         Move(DealStatus.RefundPending, null, ActorType.Admin, null);
