@@ -330,6 +330,14 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
         var saved = await db.SaveGuardedAsync(ct);
         if (saved.IsFailure) return saved.Error;
 
-        return new DisputeDto(dispute.Id, dispute.Number, deal.Id, ApiNames.Of(dispute.Status));
+        // The open response carries the same created-at and reason names the
+        // detail endpoint already returns: the reason names come from the
+        // dispute_reason lookup row, not from the dispute itself.
+        var reason = await db.Lookups.AsNoTracking()
+            .Where(l => l.Id == r.ReasonId)
+            .Select(l => new { l.NameAr, l.NameEn })
+            .FirstOrDefaultAsync(ct);
+
+        return new DisputeDto(dispute.Id, dispute.Number, deal.Id, ApiNames.Of(dispute.Status), dispute.CreatedAt, reason?.NameAr, reason?.NameEn);
     }
 }

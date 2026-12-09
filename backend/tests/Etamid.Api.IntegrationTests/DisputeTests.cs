@@ -241,6 +241,26 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     }
 
     [Fact]
+    public async Task Open_dispute_response_returns_created_at_and_reason_names()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await InspectionDeal(buyer, seller);
+
+        var r = await Post(buyer.Client, $"/api/v1/deals/{dealId}/dispute",
+            new { reasonId = DisputeReason, details = "The item arrived damaged." });
+        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+
+        var data = await Data(r);
+        data.GetProperty("status").GetString().Should().Be("under_review");
+        data.GetProperty("number").GetString().Should().Be($"DSP-{dealId:D6}");
+        DateTime.TryParse(data.GetProperty("createdAt").GetString(), out var createdAt).Should().BeTrue();
+        createdAt.Should().NotBe(default);
+        data.GetProperty("reasonNameAr").GetString().Should().Be("لم أستلم المنتج");
+        data.GetProperty("reasonNameEn").GetString().Should().Be("I did not receive the product");
+    }
+
+    [Fact]
     public async Task Buyer_opens_dispute_with_an_attachment()
     {
         var buyer = await NewUser();
