@@ -167,7 +167,8 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
 
         // A shipping deal cannot be accepted without the delivery address:
         // the buyer picks it on the accept page (address + payment + accept
-        // in one tap), and the call is rejected until it is supplied.
+        // in one tap). The buyer here has no address at all, so there is no
+        // default to fall back to and the call is rejected until one is supplied.
         var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept");
         accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
         (await ErrorCode(accept)).Should().Be("INVALID_VALUE");
@@ -223,6 +224,84 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         var after = await Json(await buyer.Client.GetAsync("/api/v1/me/wallet"));
         after.GetProperty("data").GetProperty("availableBalance").GetDecimal().Should().Be(700m);
         after.GetProperty("data").GetProperty("escrowHeld").GetDecimal().Should().Be(250m);
+    }
+
+    [Fact]
+    public async Task Funding_from_wallet_without_an_address_id_uses_the_default_address()
+    {
+        var buyer = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, buyer);
+        (await Post(buyer.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var companyId = await ShippingCompanyId(buyer);
+        var id = await CreateShippingDeal(seller, buyer, companyId);
+        var defaultId = await AddAddress(buyer, "البيت", "Riyadh"); // the first address is the default
+        await AddAddress(buyer, "الشغل", "Jeddah");
+
+        // No body at all: the saved default address is picked up and shown in the response.
+        var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund-from-wallet");
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+        var done = (await Json(fund)).GetProperty("data");
+        done.GetProperty("status").GetString().Should().Be("inspection");
+        done.GetProperty("shippingAddressId").GetInt64().Should().Be(defaultId);
+        done.GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
+    }
+
+    [Fact]
+    public async Task Funding_from_wallet_without_any_saved_address_is_rejected()
+    {
+        var buyer = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, buyer);
+        (await Post(buyer.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var id = await CreateShippingDeal(seller, buyer, await ShippingCompanyId(buyer));
+
+        var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund-from-wallet");
+        (await ErrorCode(fund)).Should().Be("INVALID_VALUE");
+        (await DealDetail(buyer, id)).GetProperty("status").GetString().Should().Be("pending_acceptance");
+    }
+
+    [Fact]
+    public async Task Accepting_without_an_address_uses_the_default_address()
+    {
+        // Same shared helper as funding: no address sent on accept, the
+        // buyer's default address (the first one saved is the default)
+        // flows into the deal on its own.
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var companyId = await ShippingCompanyId(buyer);
+        var id = await CreateShippingDeal(seller, buyer, companyId);
+        var addressId = await AddAddress(buyer, "البيت", "Riyadh");
+
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept");
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
+
+        var accepted = await DealDetail(buyer, id);
+        accepted.GetProperty("status").GetString().Should().Be("awaiting_funding");
+        accepted.GetProperty("shippingAddressId").GetInt64().Should().Be(addressId);
+        accepted.GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
+    }
+
+    [Fact]
+    public async Task An_explicitly_picked_address_wins_over_the_default()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var companyId = await ShippingCompanyId(buyer);
+        var id = await CreateShippingDeal(seller, buyer, companyId);
+        await AddAddress(buyer, "البيت", "Riyadh");
+        var otherId = await AddAddress(buyer, "الشغل", "Jeddah");
+
+        var accept = await Post(buyer.Client, $"/api/v1/deals/{id}/accept", new { shippingAddressId = otherId });
+        accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
+
+        var accepted = await DealDetail(buyer, id);
+        accepted.GetProperty("shippingAddressId").GetInt64().Should().Be(otherId);
+        accepted.GetProperty("shippingAddressText").GetString().Should().Contain("Jeddah");
     }
 
     [Fact]

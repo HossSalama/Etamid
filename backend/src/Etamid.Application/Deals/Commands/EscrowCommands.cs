@@ -7,6 +7,7 @@ using Etamid.Application.Deals.Services;
 using Etamid.Application.Notifications;
 using Etamid.Domain.CompanyDeals;
 using Etamid.Domain.Deals;
+using Etamid.Domain.Identity;
 using Etamid.Domain.Money;
 using Etamid.Domain.Notifications;
 using Etamid.SharedKernel;
@@ -73,9 +74,24 @@ internal static class DealShippingAddress
         IApplicationDbContext db, Deal deal, long buyerId, long? shippingAddressId, CancellationToken ct)
     {
         if (!deal.NeedShipping) return (null, null);
-        if (shippingAddressId is null) return Error.Validation("INVALID_VALUE", "shippingAddressId");
-        var address = await db.Addresses.FirstOrDefaultAsync(
-            a => a.Id == shippingAddressId.Value && a.UserId == buyerId && a.DeletedAt == null, ct);
+
+        // No id sent: the address the buyer already saved under /me/addresses is used — the default one
+        // (the first saved address is the default automatically). The client never has to copy an id by
+        // hand, and the frozen address comes back in the deal detail. With no saved address at all the
+        // call is still rejected, exactly as before.
+        Address? address;
+        if (shippingAddressId is null)
+        {
+            address = await db.Addresses
+                .Where(a => a.UserId == buyerId && a.DeletedAt == null)
+                .OrderByDescending(a => a.IsDefault).ThenByDescending(a => a.Id)
+                .FirstOrDefaultAsync(ct);
+        }
+        else
+        {
+            address = await db.Addresses.FirstOrDefaultAsync(
+                a => a.Id == shippingAddressId.Value && a.UserId == buyerId && a.DeletedAt == null, ct);
+        }
         if (address is null) return Error.Validation("INVALID_VALUE", "shippingAddressId");
         return (address.Id, DealMapper.ShippingSnapshotText(address));
     }

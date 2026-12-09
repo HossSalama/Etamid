@@ -104,8 +104,8 @@ public sealed class DealsController : BaseApiController
         => Respond(await Sender.Send(new CancelDealEditCommand(id, editId), ct), "DEAL_EDIT_CANCELLED");
 
     [HttpPost("{id:long}/fund")]
-    public async Task<IActionResult> Fund(long id, FundDealCommand? command, CancellationToken ct)
-        => Respond(await Sender.Send((command ?? new FundDealCommand(id, IdempotencyKey)) with { DealId = id, IdempotencyKey = IdempotencyKey }, ct), "DEAL_FUNDING_STARTED");
+    public async Task<IActionResult> Fund(long id, FundDealRequest? request, CancellationToken ct)
+        => Respond(await Sender.Send(new FundDealCommand(id, IdempotencyKey, request?.ShippingAddressId), ct), "DEAL_FUNDING_STARTED");
 
     /// <summary>
     /// Fund a deal from the buyer's own wallet balance (the container, not
@@ -118,8 +118,8 @@ public sealed class DealsController : BaseApiController
     /// exactly as on /fund.
     /// </summary>
     [HttpPost("{id:long}/fund-from-wallet")]
-    public async Task<IActionResult> FundFromWallet(long id, FundDealFromWalletCommand? command, CancellationToken ct)
-        => Respond(await Sender.Send((command ?? new FundDealFromWalletCommand(id, WalletFundingKey(id))) with { DealId = id, IdempotencyKey = WalletFundingKey(id) }, ct), "DEAL_FUNDED_FROM_WALLET");
+    public async Task<IActionResult> FundFromWallet(long id, FundDealRequest? request, CancellationToken ct)
+        => Respond(await Sender.Send(new FundDealFromWalletCommand(id, WalletFundingKey(id), request?.ShippingAddressId), ct), "DEAL_FUNDED_FROM_WALLET");
 
     /// <summary>
     /// The key the wallet-funding call uses: the caller's header when it is
@@ -260,3 +260,9 @@ public sealed class DealsController : BaseApiController
     public async Task<IActionResult> Rate(long id, RateDealCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { DealId = id }, ct), "RATING_CREATED", StatusCodes.Status201Created);
 }
+
+/// <summary>
+/// Optional body of /fund and /fund-from-wallet. The deal id comes from the route and the idempotency key from
+/// the header, so only the address is left. Leave it out and the buyer's default saved address is used.
+/// </summary>
+public sealed record FundDealRequest(long? ShippingAddressId = null);
