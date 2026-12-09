@@ -73,6 +73,16 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         return await c.SendAsync(request);
     }
 
+    // Same as Post, but the request carries its own Accept-Language header,
+    // so the test controls the response language per call (the pattern used
+    // for rejectReason in DealsCycle3Tests).
+    private static async Task<HttpResponseMessage> PostWithLanguage(HttpClient c, string url, object? body, string language)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body ?? new { }) };
+        request.Headers.Add("Accept-Language", language);
+        return await c.SendAsync(request);
+    }
+
     private static string Key() => Guid.NewGuid().ToString("N");
 
     private static async Task<long> CreateDeal(Party buyer, Party seller, decimal amount = 1000m, int hours = 24)
@@ -259,11 +269,32 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 
         var data = await Data(r);
         data.GetProperty("status").GetString().Should().Be("under_review");
+        // No Accept-Language header: the default language is English.
+        data.GetProperty("statusText").GetString().Should().Be("Under review");
         data.GetProperty("number").GetString().Should().Be($"DSP-{dealId:D6}");
         DateTime.TryParse(data.GetProperty("createdAt").GetString(), out var createdAt).Should().BeTrue();
         createdAt.Should().NotBe(default);
         data.GetProperty("reasonNameAr").GetString().Should().Be("لم أستلم المنتج");
         data.GetProperty("reasonNameEn").GetString().Should().Be("I did not receive the product");
+
+        // The same open with Accept-Language: ar returns the same code but
+        // the Arabic display text. A second open on the same deal conflicts,
+        // so the Arabic case needs its own deal.
+        var sellerAr = await NewUser();
+        var dealIdAr = await InspectionDeal(buyer, sellerAr);
+
+        var rAr = await PostWithLanguage(buyer.Client, $"/api/v1/deals/{dealIdAr}/dispute",
+            new { reasonId = DisputeReason, details = "The item arrived damaged." }, "ar");
+        rAr.StatusCode.Should().Be(HttpStatusCode.Created, await rAr.Content.ReadAsStringAsync());
+
+        var dataAr = await Data(rAr);
+        dataAr.GetProperty("status").GetString().Should().Be("under_review");
+        dataAr.GetProperty("statusText").GetString().Should().Be("قيد المراجعة");
+        dataAr.GetProperty("number").GetString().Should().Be($"DSP-{dealIdAr:D6}");
+        DateTime.TryParse(dataAr.GetProperty("createdAt").GetString(), out var createdAtAr).Should().BeTrue();
+        createdAtAr.Should().NotBe(default);
+        dataAr.GetProperty("reasonNameAr").GetString().Should().Be("لم أستلم المنتج");
+        dataAr.GetProperty("reasonNameEn").GetString().Should().Be("I did not receive the product");
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Etamid.Application.Common;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Deals.Services;
+using Etamid.Application.Disputes;
 using Etamid.Application.Identity.Validation;
 using Etamid.Application.Notifications;
 using Etamid.Domain.Deals;
@@ -371,6 +372,6 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
         // detail endpoint already returns: the reason names come from the
         // dispute_reason lookup row, already loaded above for validation
         // (no second query needed — the row was fetched to validate reasonId).
-        return new DisputeDto(dispute.Id, dispute.Number, deal.Id, ApiNames.Of(dispute.Status), dispute.CreatedAt, reason.NameAr, reason.NameEn);
+        return new DisputeDto(dispute.Id, dispute.Number, deal.Id, ApiNames.Of(dispute.Status), DisputeMapper.StatusText(dispute.Status), dispute.CreatedAt, reason.NameAr, reason.NameEn);
     }
 }

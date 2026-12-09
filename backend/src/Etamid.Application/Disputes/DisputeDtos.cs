@@ -1,3 +1,4 @@
+using Etamid.Application.Common;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Deals.Services;
 using Etamid.Domain.Disputes;
@@ -21,7 +22,7 @@ public sealed record SettlementProposalDto(
 
 public sealed record DisputeDetailDto(
     long Id, string Number, long DealId, string DealTitle, decimal DealAmount, string DealCurrency,
-    string Status, string Resolution, string? ResolutionNote, string Details,
+    string Status, string StatusText, string Resolution, string? ResolutionNote, string Details,
     long ReasonId, string? ReasonNameAr, string? ReasonNameEn,
     long OpenedById, string? OpenedByName, long AgainstUserId, string? AgainstName, string Role,
     DateTime? InfoDeadlineAt, DateTime? ResolvedAt, DateTime CreatedAt,
@@ -30,7 +31,7 @@ public sealed record DisputeDetailDto(
 
 public sealed record DisputeSummaryDto(
     long Id, string Number, long DealId, string DealTitle, decimal DealAmount,
-    string Status, string Resolution, string? OpenedByName, DateTime CreatedAt, DateTime? ResolvedAt);
+    string Status, string StatusText, string Resolution, string? OpenedByName, DateTime CreatedAt, DateTime? ResolvedAt);
 
 public sealed record DisputeExecutionDto(
     long DisputeId, string Number, string Resolution,
@@ -46,6 +47,22 @@ public static class DisputeMapper
 {
     public static bool IsOpen(DisputeStatus status)
         => status is DisputeStatus.UnderReview or DisputeStatus.AwaitingInfo;
+
+    // One translated display string for the dispute status, picked by the
+    // request's Accept-Language header — exactly like the envelope message.
+    // The code in `status` never changes; this is only what the client shows.
+    // Wording copied verbatim from the website's language.service.ts
+    // dispute_status_* keys (9 Dec 2026). The default arm returns the code
+    // itself, so a future status value never shows a wrong translation.
+    public static string StatusText(DisputeStatus status) => status switch
+    {
+        DisputeStatus.UnderReview => LanguageHelper.Pick("قيد المراجعة", "Under review"),
+        DisputeStatus.AwaitingInfo => LanguageHelper.Pick("بانتظار معلومات", "Awaiting information"),
+        DisputeStatus.ResolvedBuyer => LanguageHelper.Pick("تم الفصل لصالح المشتري", "Decided for the buyer"),
+        DisputeStatus.ResolvedSeller => LanguageHelper.Pick("تم الفصل لصالح البائع", "Decided for the seller"),
+        DisputeStatus.Closed => LanguageHelper.Pick("مغلق", "Closed"),
+        _ => ApiNames.Of(status),
+    };
 
     public static string RoleOf(long dealBuyerId, long dealSellerId, long viewerId)
         => viewerId == dealBuyerId ? "buyer" : viewerId == dealSellerId ? "seller" : "operator";
@@ -151,7 +168,7 @@ public static class DisputeMapper
 
         return new DisputeDetailDto(
             dispute.Id, dispute.Number, dispute.DealId, dealTitle, dealAmount, dealCurrency,
-            ApiNames.Of(dispute.Status), ApiNames.Of(dispute.Resolution), dispute.ResolutionNote,
+            ApiNames.Of(dispute.Status), StatusText(dispute.Status), ApiNames.Of(dispute.Resolution), dispute.ResolutionNote,
             dispute.Details,
             dispute.ReasonId,
             reason?.NameAr, reason?.NameEn,
@@ -170,7 +187,7 @@ public static class DisputeMapper
             .Where(u => u.Id == dispute.OpenedById).Select(u => u.Name).FirstOrDefaultAsync(ct);
         return new DisputeSummaryDto(
             dispute.Id, dispute.Number, dispute.DealId, deal?.Title ?? string.Empty, deal?.Amount ?? 0m,
-            ApiNames.Of(dispute.Status), ApiNames.Of(dispute.Resolution), opener,
+            ApiNames.Of(dispute.Status), StatusText(dispute.Status), ApiNames.Of(dispute.Resolution), opener,
             dispute.CreatedAt, dispute.ResolvedAt);
     }
 }

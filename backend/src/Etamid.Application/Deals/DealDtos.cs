@@ -74,7 +74,7 @@ public sealed record FundSessionDto(
 public sealed record ReleaseResultDto(
     long DealId, string Status, decimal Amount, decimal FeeAmount, decimal SellerNetAmount);
 
-public sealed record DisputeDto(long Id, string Number, long DealId, string Status, DateTime CreatedAt, string? ReasonNameAr, string? ReasonNameEn);
+public sealed record DisputeDto(long Id, string Number, long DealId, string Status, string StatusText, DateTime CreatedAt, string? ReasonNameAr, string? ReasonNameEn);
 
 public sealed record RatingDto(long Id, long DealId, long SellerId, int Stars, string? Comment, DateTime CreatedAt);
 

@@ -18,6 +18,8 @@ public sealed class DealConfiguration : IEntityTypeConfiguration<Deal>
         b.Property(x => x.DealDetails).HasMaxLength(2000);
         b.Property(x => x.Currency).HasMaxLength(3);
         b.Property(x => x.ShippingAddressSnapshot).HasMaxLength(400);
+        b.Property(x => x.ShippingLatitude).HasPrecision(9, 6);
+        b.Property(x => x.ShippingLongitude).HasPrecision(9, 6);
         b.Property(x => x.PaymentMethodCode).HasMaxLength(30);
         b.Property(x => x.RejectNote).HasMaxLength(200);
         b.Property(x => x.ContractSnapshot).HasColumnType("nvarchar(max)");
