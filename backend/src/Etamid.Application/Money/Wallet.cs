@@ -168,7 +168,7 @@ public sealed class RequestWithdrawalValidator : AbstractValidator<RequestWithdr
             .LessThanOrEqualTo(10_000_000m).WithErrorCode("INVALID_VALUE")
             .Must(a => decimal.Round(a, 2) == a).WithErrorCode("INVALID_VALUE");
         RuleFor(x => x.IdempotencyKey).MaximumLength(100).WithErrorCode("TOO_LONG");
-        RuleFor(x => x.BankAccount)
+        RuleFor(x => x.BankAccount!)
             .SetValidator(new SaveBankAccountValidator())
             .When(x => x.BankAccount is not null);
     }
@@ -216,6 +216,11 @@ public sealed class RequestWithdrawalHandler(IApplicationDbContext db, ICurrentU
             bank = await db.BankAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.UserId == userId, ct);
             if (bank is null) return WalletErrors.BankAccountRequired;
         }
+
+        // The compiler cannot prove `bank` is non-null here (the two guards
+        // above cover it in different branches), so say it plainly: without
+        // an account there is no withdrawal to create.
+        if (bank is null) return WalletErrors.BankAccountRequired;
 
         var request = new WithdrawalRequest
         {

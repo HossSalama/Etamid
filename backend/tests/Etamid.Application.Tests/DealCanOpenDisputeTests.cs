@@ -15,7 +15,7 @@ public class DealCanOpenDisputeTests
     private static DealDetailDto Detail(params string[] actions) => new(
         Id: 1, Number: 45994, Title: "Used phone", Description: "desc", Amount: 1000m, Currency: "SAR",
         Status: "inspection", Role: "buyer", CounterpartyName: "Mobile Shop", CounterpartyCode: "MBL5H0P1",
-        CounterpartyAvatarUrl: null, CounterpartyWhatsapp: null, PartyId: 2,
+        CounterpartyAvatarUrl: null, CounterpartyWhatsapp: null!, PartyId: 2,
         DurationValue: 30, DurationUnit: "day", NeedShipping: false, ShippingCompanyId: null, ShippingAddressId: null,
         FeeAmount: null, SellerNetAmount: null, IsDisputed: false, IsRated: false,
         CreatedAt: DateTime.UtcNow, RespondDeadlineAt: DateTime.UtcNow, AcceptedAt: null, FundedAt: null,
