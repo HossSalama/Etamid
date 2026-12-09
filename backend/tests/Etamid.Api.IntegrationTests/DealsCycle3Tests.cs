@@ -319,6 +319,35 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
         (await SellerWallet(id)).Should().Be(950m);
     }
 
+    [Fact]
+    public async Task Release_without_idempotency_key()
+    {
+        // The X-Idempotency-Key header is optional on /release: when it is
+        // missing the server generates one key per deal, so the call
+        // releases normally and a header-less retry returns the same
+        // answer instead of releasing twice.
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var id = await InspectionDeal(buyer, seller);
+
+        var first = await Post(buyer.Client, $"/api/v1/deals/{id}/release", null);
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        var released = (await Json(first)).GetProperty("data");
+        released.GetProperty("status").GetString().Should().Be("released");
+        released.GetProperty("sellerNetAmount").GetDecimal().Should().Be(950m);
+
+        // A header-less retry returns the same answer, and the escrow
+        // was released exactly once.
+        var again = await Post(buyer.Client, $"/api/v1/deals/{id}/release", null);
+        again.StatusCode.Should().Be(HttpStatusCode.OK, await again.Content.ReadAsStringAsync());
+        var replayed = (await Json(again)).GetProperty("data");
+        replayed.GetProperty("status").GetString().Should().Be("released");
+        replayed.GetProperty("sellerNetAmount").GetDecimal().Should().Be(950m);
+
+        (await LedgerOf(id)).Transactions.Count(t => t.Type == LedgerTransactionType.EscrowRelease).Should().Be(1);
+        (await SellerWallet(id)).Should().Be(950m);
+    }
+
     // ------------------------------------------------------------------ webhook trust
     [Fact]
     public async Task Webhook_with_bad_or_missing_signature_is_rejected_and_changes_nothing()

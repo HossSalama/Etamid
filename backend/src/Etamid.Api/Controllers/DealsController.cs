@@ -10,8 +10,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace Etamid.Api.Controllers;
 
 /// <summary>
-/// Deal and escrow cycle. Money-moving calls (fund, release) need an <c>X-Idempotency-Key</c> header so a retry
-/// never charges or releases twice.
+/// Deal and escrow cycle. Money-moving calls take an <c>X-Idempotency-Key</c> header so a retry
+/// never charges or releases twice. /fund still requires a caller-supplied key; /release and
+/// /fund-from-wallet generate one key per deal when the header is missing.
 /// </summary>
 [Authorize]
 public sealed class DealsController : BaseApiController
@@ -125,7 +126,8 @@ public sealed class DealsController : BaseApiController
     /// present, otherwise one server-generated key per deal. The generated
     /// key is well under the 64-character limit, and because it is fixed
     /// per deal a header-less retry replays the stored answer instead of
-    /// charging twice. /fund and /release keep requiring a caller-supplied key.
+    /// charging twice. /release is optional the same way; /fund still
+    /// requires a caller-supplied key.
     /// </summary>
     private string WalletFundingKey(long dealId)
     {
@@ -133,9 +135,21 @@ public sealed class DealsController : BaseApiController
         return string.IsNullOrEmpty(key) ? $"auto:fund-from-wallet:{dealId}" : key;
     }
 
+    /// <summary>
+    /// The key the release call uses: the caller's header when it is
+    /// present, otherwise one server-generated key per deal, mirroring
+    /// <see cref="WalletFundingKey"/>. A header-less retry replays the
+    /// stored answer instead of releasing twice.
+    /// </summary>
+    private string ReleaseKey(long dealId)
+    {
+        var key = IdempotencyKey;
+        return string.IsNullOrEmpty(key) ? $"auto:release:{dealId}" : key;
+    }
+
     [HttpPost("{id:long}/release")]
     public async Task<IActionResult> Release(long id, CancellationToken ct)
-        => Respond(await Sender.Send(new ReleaseEscrowCommand(id, IdempotencyKey), ct), "DEAL_RELEASED");
+        => Respond(await Sender.Send(new ReleaseEscrowCommand(id, ReleaseKey(id)), ct), "DEAL_RELEASED");
 
     [HttpPost("{id:long}/dispute")]
     [Consumes("application/json")]
