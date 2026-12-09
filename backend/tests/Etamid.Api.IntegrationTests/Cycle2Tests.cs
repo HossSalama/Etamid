@@ -317,7 +317,8 @@ public class Cycle2Tests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 
         var second = await client.PostAsJsonAsync("/api/v1/me/addresses", Address("Jeddah"));
         var secondId = (await Json(second)).GetProperty("data").GetProperty("id").GetInt64();
-        (await Json(second)).GetProperty("data").GetProperty("isDefault").GetBoolean().Should().BeFalse();
+        // The newest address added becomes the default automatically.
+        (await Json(second)).GetProperty("data").GetProperty("isDefault").GetBoolean().Should().BeTrue();
 
         (await client.PutAsync($"/api/v1/me/addresses/{secondId}/default", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -353,7 +354,7 @@ public class Cycle2Tests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     }
 
     [Fact]
-    public async Task Eleventh_address_overrides_the_oldest_non_default()
+    public async Task Eleventh_address_overrides_the_oldest_address()
     {
         var client = await SignedInClient();
         var ids = new long[10];
@@ -365,18 +366,20 @@ public class Cycle2Tests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         }
 
         // The list is full: the 11th address no longer fails — it replaces the
-        // oldest saved address that is not the default.
+        // oldest saved address. The default is the newest address, so the
+        // oldest one is not protected anymore.
         var eleventh = await client.PostAsJsonAsync("/api/v1/me/addresses", Address());
         eleventh.StatusCode.Should().Be(HttpStatusCode.Created);
+        var eleventhId = (await Json(eleventh)).GetProperty("data").GetProperty("id").GetInt64();
 
         var list = (await Json(await client.GetAsync("/api/v1/me/addresses"))).GetProperty("data");
         list.GetArrayLength().Should().Be(10);
         var remaining = new List<long>();
         foreach (var a in list.EnumerateArray()) remaining.Add(a.GetProperty("id").GetInt64());
-        remaining.Should().NotContain(ids[1]);   // oldest non-default is gone
-        remaining.Should().Contain(ids[0]);      // the default is never replaced
+        remaining.Should().NotContain(ids[0]);   // oldest address is gone
+        remaining.Should().Contain(ids[9]);      // the previous default survives
 
         var def = (await Json(await client.GetAsync("/api/v1/me/addresses/default"))).GetProperty("data");
-        def.GetProperty("id").GetInt64().Should().Be(ids[0]);
+        def.GetProperty("id").GetInt64().Should().Be(eleventhId);   // the newest address is the default
     }
 }

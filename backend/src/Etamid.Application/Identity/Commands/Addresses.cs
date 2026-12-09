@@ -144,7 +144,7 @@ public sealed class AddAddressHandler(IApplicationDbContext db, ICurrentUser cur
             // Override: the list is full, so the oldest saved address that is
             // not the default is retired (the same soft delete as
             // DELETE /me/addresses/{id}) to make room for the new one. The
-            // default address is never replaced.
+            // retirement never deletes the default address.
             var oldest = await db.Addresses.Where(a => a.UserId == userId && !a.IsDefault)
                 .OrderBy(a => a.Id)
                 .FirstOrDefaultAsync(ct);
@@ -152,8 +152,14 @@ public sealed class AddAddressHandler(IApplicationDbContext db, ICurrentUser cur
             oldest.DeletedAt = clock.UtcNow;
         }
 
+        // Every newly added address becomes the default: the previous default
+        // loses the flag, so the newest address is always the one funding and
+        // acceptance pick up on their own.
+        var previousDefaults = await db.Addresses.Where(a => a.UserId == userId && a.IsDefault).ToListAsync(ct);
+        foreach (var previous in previousDefaults) previous.IsDefault = false;
+
         var (recipientName, recipientPhone, city) = await AddressMapper.ResolveRecipientAsync(db, userId, c.RecipientName, c.RecipientPhone, c.City, ct);
-        var address = new Address { UserId = userId, IsDefault = existing == 0 };
+        var address = new Address { UserId = userId, IsDefault = true };
         AddressMapper.Fill(address, c.Label, recipientName, recipientPhone, city, c.District, c.Street, c.BuildingNo, c.PostalCode, c.AdditionalNo, c.Floor, c.Latitude, c.Longitude);
         db.Addresses.Add(address);
         await db.SaveChangesAsync(ct);

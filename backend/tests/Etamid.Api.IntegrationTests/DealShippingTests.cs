@@ -237,8 +237,8 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         var seller = await NewUser();
         var companyId = await ShippingCompanyId(buyer);
         var id = await CreateShippingDeal(seller, buyer, companyId);
-        var defaultId = await AddAddress(buyer, "البيت", "Riyadh"); // the first address is the default
-        await AddAddress(buyer, "الشغل", "Jeddah");
+        await AddAddress(buyer, "البيت", "Riyadh");
+        var defaultId = await AddAddress(buyer, "الشغل", "Jeddah"); // the newest address is the default
 
         // No body at all: the saved default address is picked up and shown in the response.
         var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund-from-wallet");
@@ -246,7 +246,7 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         var done = (await Json(fund)).GetProperty("data");
         done.GetProperty("status").GetString().Should().Be("inspection");
         done.GetProperty("shippingAddressId").GetInt64().Should().Be(defaultId);
-        done.GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
+        done.GetProperty("shippingAddressText").GetString().Should().Contain("Jeddah");
     }
 
     [Fact]

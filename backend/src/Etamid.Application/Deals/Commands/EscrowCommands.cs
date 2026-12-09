@@ -76,7 +76,7 @@ internal static class DealShippingAddress
         if (!deal.NeedShipping) return (null, null);
 
         // No id sent: the address the buyer already saved under /me/addresses is used — the default one
-        // (the first saved address is the default automatically). The client never has to copy an id by
+        // (the newest saved address is the default automatically). The client never has to copy an id by
         // hand, and the frozen address comes back in the deal detail. With no saved address at all the
         // call is still rejected, exactly as before.
         Address? address;

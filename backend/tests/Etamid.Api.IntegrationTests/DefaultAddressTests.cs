@@ -75,35 +75,43 @@ public class DefaultAddressTests(EtamidFactory factory) : IClassFixture<EtamidFa
     {
         var who = await NewUser();
         var firstId = await AddAddress(who, "البيت", "Riyadh");
-        await AddAddress(who, "الشغل", "Jeddah");
+        var secondId = await AddAddress(who, "الشغل", "Jeddah");
 
         var r = await who.Client.GetAsync("/api/v1/me/addresses/default");
 
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
         var data = (await Json(r)).GetProperty("data");
-        // The first address added becomes the default automatically.
-        data.GetProperty("id").GetInt64().Should().Be(firstId);
+        // The newest address added becomes the default automatically.
+        data.GetProperty("id").GetInt64().Should().Be(secondId);
         data.GetProperty("isDefault").GetBoolean().Should().BeTrue();
-        data.GetProperty("city").GetString().Should().Be("Riyadh");
+        data.GetProperty("city").GetString().Should().Be("Jeddah");
+
+        // And the previous default lost the flag: exactly one default.
+        var list = (await Json(await who.Client.GetAsync("/api/v1/me/addresses"))).GetProperty("data");
+        list.GetArrayLength().Should().Be(2);
+        list.EnumerateArray().Single(a => a.GetProperty("id").GetInt64() == firstId)
+            .GetProperty("isDefault").GetBoolean().Should().BeFalse();
+        list.EnumerateArray().Count(a => a.GetProperty("isDefault").GetBoolean()).Should().Be(1);
     }
 
     [Fact]
     public async Task Returns_the_new_default_after_switch()
     {
         var who = await NewUser();
-        await AddAddress(who, "البيت", "Riyadh");
-        var secondId = await AddAddress(who, "الشغل", "Jeddah");
+        var firstId = await AddAddress(who, "البيت", "Riyadh");
+        await AddAddress(who, "الشغل", "Jeddah");
 
-        var set = await who.Client.PutAsync($"/api/v1/me/addresses/{secondId}/default", null);
+        // The newest address is already the default, so switch back to the first one.
+        var set = await who.Client.PutAsync($"/api/v1/me/addresses/{firstId}/default", null);
         set.StatusCode.Should().Be(HttpStatusCode.OK, await set.Content.ReadAsStringAsync());
 
         var r = await who.Client.GetAsync("/api/v1/me/addresses/default");
 
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
         var data = (await Json(r)).GetProperty("data");
-        data.GetProperty("id").GetInt64().Should().Be(secondId);
+        data.GetProperty("id").GetInt64().Should().Be(firstId);
         data.GetProperty("isDefault").GetBoolean().Should().BeTrue();
-        data.GetProperty("city").GetString().Should().Be("Jeddah");
+        data.GetProperty("city").GetString().Should().Be("Riyadh");
     }
 
     [Fact]
