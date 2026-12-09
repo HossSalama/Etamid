@@ -50,7 +50,7 @@ internal static class FundingAcceptance
         if (address.IsFailure) return address.Error;
 
         var settings = await DealSettings.LoadAsync(db, ct);
-        var accepted = deal.Accept(userId, settings.PlatformFee, clock.UtcNow, settings.FundingWindow, address.Value.Id, address.Value.Snapshot);
+        var accepted = deal.Accept(userId, settings.PlatformFee, clock.UtcNow, settings.FundingWindow, address.Value.Id, address.Value.Snapshot, address.Value.Latitude, address.Value.Longitude);
         if (accepted.IsFailure) return accepted.Error;
 
         notifications.Create(deal.SellerId, NotificationType.DealAccepted,
@@ -65,15 +65,16 @@ internal static class FundingAcceptance
 /// needs an address: one sent anyway is ignored. A shipping deal needs the
 /// buyer-picked address (it must belong to the buyer and not be deleted),
 /// frozen as a snapshot so later edits to the address never rewrite the
-/// delivery address the two parties agreed on.
+/// delivery address the two parties agreed on. The coordinates freeze
+/// with the text, so the map pin never moves either.
 /// </summary>
 internal static class DealShippingAddress
 {
-    // The (id, frozen snapshot) to store at acceptance, or an error.
-    public static async Task<Result<(long? Id, string? Snapshot)>> ResolveForAcceptAsync(
+    // The (id, frozen snapshot, frozen coordinates) to store at acceptance, or an error.
+    public static async Task<Result<(long? Id, string? Snapshot, decimal? Latitude, decimal? Longitude)>> ResolveForAcceptAsync(
         IApplicationDbContext db, Deal deal, long buyerId, long? shippingAddressId, CancellationToken ct)
     {
-        if (!deal.NeedShipping) return (null, null);
+        if (!deal.NeedShipping) return (null, null, null, null);
 
         // No id sent: the address the buyer already saved under /me/addresses is used — the default one
         // (the newest saved address is the default automatically). The client never has to copy an id by
@@ -93,7 +94,7 @@ internal static class DealShippingAddress
                 a => a.Id == shippingAddressId.Value && a.UserId == buyerId && a.DeletedAt == null, ct);
         }
         if (address is null) return Error.Validation("INVALID_VALUE", "shippingAddressId");
-        return (address.Id, DealMapper.ShippingSnapshotText(address));
+        return (address.Id, DealMapper.ShippingSnapshotText(address), address.Latitude, address.Longitude);
     }
 }
 

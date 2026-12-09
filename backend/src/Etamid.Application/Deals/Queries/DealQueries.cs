@@ -99,14 +99,19 @@ public sealed class GetMyDealsHandler(IApplicationDbContext db, ICurrentUser cur
                 counterpartyAvatarUrl = files.Resolve(avatarFile);
             companies.TryGetValue(d.ShippingCompanyId ?? -1, out var company);
             var addressText = d.ShippingAddressSnapshot;
-            if (addressText is null && d.ShippingAddressId is { } addressId
+            decimal? shippingLatitude = d.ShippingLatitude, shippingLongitude = d.ShippingLongitude;
+            if (d.ShippingAddressId is { } addressId
                 && addresses.TryGetValue(addressId, out var address))
-                addressText = DealMapper.ShippingSnapshotText(address);
+            {
+                addressText ??= DealMapper.ShippingSnapshotText(address);
+                shippingLatitude ??= address.Latitude;
+                shippingLongitude ??= address.Longitude;
+            }
             return new DealSummaryDto(
                 d.Id, d.Number, d.Title, d.Amount, d.Currency, ApiNames.Of(d.Status),
                 DealMapper.RoleOf(d, userId), other?.Name ?? string.Empty, other?.Code ?? string.Empty,
                 d.CreatedAt, DealActions.For(d, userId, now, pendingEdit, ratedDealIds.Contains(d.Id)), imageUrl,
-                d.NeedShipping, company?.NameAr, company?.NameEn, addressText,
+                d.NeedShipping, company?.NameAr, company?.NameEn, addressText, shippingLatitude, shippingLongitude,
                 otherId,
                 DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
                 store?.StoreName,

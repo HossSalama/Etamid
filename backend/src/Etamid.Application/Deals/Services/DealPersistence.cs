@@ -66,7 +66,7 @@ internal static class DealMapper
         var alreadyRated = d.Status == DealStatus.Released
             && await db.Ratings.AsNoTracking().AnyAsync(x => x.DealId == d.Id, ct);
 
-        var (companyAr, companyEn, addressText) =
+        var (companyAr, companyEn, addressText, shippingLatitude, shippingLongitude) =
             await ShippingInfoAsync(db, d, ct);
 
         // One localized carrier name (Accept-Language), next to the Ar/En pair
@@ -102,7 +102,7 @@ internal static class DealMapper
             d.InspectionEndsAt, d.CompletedAt, d.ExpiresAt,
             d.ContractHash, pendingEdit is null ? null : MapEdit(pendingEdit, d),
             DealActions.For(d, viewerId, now, pendingEdit, alreadyRated), timeline, imageUrl, imageUrl,
-            companyAr, companyEn, addressText,
+            companyAr, companyEn, addressText, shippingLatitude, shippingLongitude,
             DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
             d.DealDetails, walletAvailableBalance,
             rejectReason, d.RejectNote,
@@ -113,8 +113,10 @@ internal static class DealMapper
     /// The frozen snapshot is the source of truth; for deals created before snapshots
     /// existed, fall back to the address as it is now (soft-deleted addresses are
     /// already filtered out of queries, so a deleted address yields no text).
+    /// The coordinates follow the same rule: the frozen pair first, the live
+    /// address only when the deal never froze one.
     /// </summary>
-    public static async Task<(string? CompanyAr, string? CompanyEn, string? AddressText)>
+    public static async Task<(string? CompanyAr, string? CompanyEn, string? AddressText, decimal? Latitude, decimal? Longitude)>
         ShippingInfoAsync(IApplicationDbContext db, Deal d, CancellationToken ct)
     {
         string? companyAr = null, companyEn = null;
@@ -127,13 +129,19 @@ internal static class DealMapper
         }
 
         string? addressText = d.ShippingAddressSnapshot;
-        if (addressText is null && d.ShippingAddressId is { } addressId)
+        decimal? latitude = d.ShippingLatitude, longitude = d.ShippingLongitude;
+        if ((addressText is null || latitude is null || longitude is null) && d.ShippingAddressId is { } addressId)
         {
             var address = await db.Addresses.AsNoTracking().FirstOrDefaultAsync(a => a.Id == addressId, ct);
-            if (address is not null) addressText = ShippingSnapshotText(address);
+            if (address is not null)
+            {
+                addressText ??= ShippingSnapshotText(address);
+                latitude ??= address.Latitude;
+                longitude ??= address.Longitude;
+            }
         }
 
-        return (companyAr, companyEn, addressText);
+        return (companyAr, companyEn, addressText, latitude, longitude);
     }
 
     /// <summary>Recipient + phone + full address, capped at the 400-char snapshot column.</summary>

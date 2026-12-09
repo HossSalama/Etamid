@@ -159,7 +159,7 @@ public sealed class AcceptDealHandler(IApplicationDbContext db, ICurrentUser cur
         var now = clock.UtcNow;
 
         // Accept freezes price, duration and terms into the digital contract (snapshot + hash).
-        var accepted = deal.Accept(userId, settings.PlatformFee, now, settings.FundingWindow, address.Value.Id, address.Value.Snapshot);
+        var accepted = deal.Accept(userId, settings.PlatformFee, now, settings.FundingWindow, address.Value.Id, address.Value.Snapshot, address.Value.Latitude, address.Value.Longitude);
         if (accepted.IsFailure) return accepted.Error;
 
         if (r.PaymentMethod is not null) deal.SetPaymentMethodCode(r.PaymentMethod.Trim().ToLowerInvariant());

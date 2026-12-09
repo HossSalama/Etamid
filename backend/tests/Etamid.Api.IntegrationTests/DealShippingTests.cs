@@ -69,7 +69,7 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         return companies[0].GetProperty("id").GetInt64();
     }
 
-    private static async Task<long> AddAddress(Party who, string label, string city)
+    private static async Task<long> AddAddress(Party who, string label, string city, decimal? latitude = null, decimal? longitude = null)
     {
         var r = await who.Client.PostAsJsonAsync("/api/v1/me/addresses", new
         {
@@ -81,6 +81,8 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
             street = "King Fahd Road",
             buildingNo = "12",
             postalCode = "12213",
+            latitude,
+            longitude,
         });
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
@@ -224,6 +226,57 @@ public class DealShippingTests(EtamidFactory factory) : IClassFixture<EtamidFact
         var after = await Json(await buyer.Client.GetAsync("/api/v1/me/wallet"));
         after.GetProperty("data").GetProperty("availableBalance").GetDecimal().Should().Be(700m);
         after.GetProperty("data").GetProperty("escrowHeld").GetDecimal().Should().Be(250m);
+    }
+
+    [Fact]
+    public async Task Funding_from_wallet_freezes_the_shipping_coordinates()
+    {
+        // The deal detail (and home/list) returns the delivery address coordinates
+        // the buyer picked at acceptance, so the app can pin it on the map.
+        // Editing the saved address afterwards must not move the pin: the
+        // coordinates freeze into the deal with the snapshot text.
+        var buyer = await NewUser();
+        var firstBuyer = await NewUser();
+        await ReleasedDeal(firstBuyer, buyer);
+        (await Post(buyer.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var seller = await NewUser();
+        var companyId = await ShippingCompanyId(buyer);
+        var id = await CreateShippingDeal(seller, buyer, companyId);
+        var addressId = await AddAddress(buyer, "البيت", "Riyadh", latitude: 24.7136m, longitude: 46.6753m);
+
+        var fund = await Post(buyer.Client, $"/api/v1/deals/{id}/fund-from-wallet", new { shippingAddressId = addressId });
+        fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
+        var done = (await Json(fund)).GetProperty("data");
+        done.GetProperty("status").GetString().Should().Be("inspection");
+        done.GetProperty("shippingLatitude").GetDecimal().Should().Be(24.7136m);
+        done.GetProperty("shippingLongitude").GetDecimal().Should().Be(46.6753m);
+
+        // The detail carries the same frozen pair...
+        var detail = await DealDetail(buyer, id);
+        detail.GetProperty("shippingLatitude").GetDecimal().Should().Be(24.7136m);
+        detail.GetProperty("shippingLongitude").GetDecimal().Should().Be(46.6753m);
+
+        // ...even after the saved address moves to Jeddah.
+        var moved = await buyer.Client.PutAsJsonAsync($"/api/v1/me/addresses/{addressId}", new
+        {
+            label = "البيت",
+            recipientName = "Default Address User",
+            recipientPhone = buyer.Phone,
+            city = "Jeddah",
+            district = "Al Olaya",
+            street = "King Fahd Road",
+            buildingNo = "12",
+            postalCode = "12213",
+            latitude = 21.4858m,
+            longitude = 39.1925m
+        });
+        moved.StatusCode.Should().Be(HttpStatusCode.OK, await moved.Content.ReadAsStringAsync());
+
+        detail = await DealDetail(buyer, id);
+        detail.GetProperty("shippingLatitude").GetDecimal().Should().Be(24.7136m);
+        detail.GetProperty("shippingLongitude").GetDecimal().Should().Be(46.6753m);
+        detail.GetProperty("shippingAddressText").GetString().Should().Contain("Riyadh");
     }
 
     [Fact]

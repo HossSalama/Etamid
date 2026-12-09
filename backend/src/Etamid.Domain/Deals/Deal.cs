@@ -60,6 +60,8 @@ public sealed class Deal : AuditableEntity<long>
     public long? ShippingCompanyId { get; private set; }
     public long? ShippingAddressId { get; private set; }
     public string? ShippingAddressSnapshot { get; private set; }
+    public decimal? ShippingLatitude { get; private set; }
+    public decimal? ShippingLongitude { get; private set; }
     public string? PaymentMethodCode { get; private set; }
     public long? ImageFileId { get; private set; }
     public long? RejectReasonId { get; private set; }
@@ -140,7 +142,7 @@ public sealed class Deal : AuditableEntity<long>
     }
 
     // ---------------------------------------------------------------- buyer answers
-    public Result Accept(long actorId, decimal feeAmount, DateTime now, TimeSpan fundingWindow, long? shippingAddressId = null, string? shippingAddressSnapshot = null)
+    public Result Accept(long actorId, decimal feeAmount, DateTime now, TimeSpan fundingWindow, long? shippingAddressId = null, string? shippingAddressSnapshot = null, decimal? shippingLatitude = null, decimal? shippingLongitude = null)
     {
         if (actorId != BuyerId) return DealErrors.NotAllowed;
         if (Status != DealStatus.PendingAcceptance) return DealErrors.InvalidState;
@@ -150,7 +152,8 @@ public sealed class Deal : AuditableEntity<long>
         // shipping: the buyer picks it on the accept page (address + payment
         // + acceptance in one tap) and it is frozen into the deal here,
         // before the contract is sealed, so the seller ships to the address
-        // the two parties agreed on.
+        // the two parties agreed on. The coordinates freeze with the text,
+        // so the map pin never moves when the address is edited later.
 
         FeeAmount = feeAmount;
         SellerNetAmount = Amount - feeAmount;
@@ -160,6 +163,8 @@ public sealed class Deal : AuditableEntity<long>
         {
             ShippingAddressId = shippingAddressId;
             ShippingAddressSnapshot = shippingAddressSnapshot;
+            ShippingLatitude = shippingLatitude;
+            ShippingLongitude = shippingLongitude;
         }
         SealContract(now);
         Move(DealStatus.AwaitingFunding, actorId, ActorType.Buyer, null);

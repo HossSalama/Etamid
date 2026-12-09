@@ -7,7 +7,7 @@ public sealed record DealSummaryDto(
     string Role, string CounterpartyName, string CounterpartyCode, DateTime CreatedAt,
     IReadOnlyList<string> AvailableActions, string? ImageUrl = null,
     bool NeedShipping = false, string? ShippingCompanyNameAr = null, string? ShippingCompanyNameEn = null,
-    string? ShippingAddressText = null,
+    string? ShippingAddressText = null, decimal? ShippingLatitude = null, decimal? ShippingLongitude = null,
     long? CounterpartyId = null, DealBadgeDto? Badge = null, string? CounterpartyStoreName = null,
     string? Description = null,
     // Detail screen fields, also on list/home items so the cards show them
@@ -56,7 +56,7 @@ public sealed record DealDetailDto(
     IReadOnlyList<string> AvailableActions, IReadOnlyList<DealTimelineItemDto> Timeline,
     string? ImageUrl = null, string? DealAvatar = null,
     string? ShippingCompanyNameAr = null, string? ShippingCompanyNameEn = null,
-    string? ShippingAddressText = null,
+    string? ShippingAddressText = null, decimal? ShippingLatitude = null, decimal? ShippingLongitude = null,
     DealBadgeDto? Badge = null, string? DealDetails = null, decimal WalletAvailableBalance = 0m,
     string? RejectReason = null, string? RejectNote = null,
     // One localized carrier name (Accept-Language) next to the Ar/En pair,

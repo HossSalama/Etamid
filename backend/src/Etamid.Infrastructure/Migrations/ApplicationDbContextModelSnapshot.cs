@@ -1655,6 +1655,14 @@ namespace Etamid.Infrastructure.Migrations
                     b.Property<long?>("ShippingCompanyId")
                         .HasColumnType("bigint");
 
+                    b.Property<decimal?>("ShippingLatitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal?>("ShippingLongitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(40)
