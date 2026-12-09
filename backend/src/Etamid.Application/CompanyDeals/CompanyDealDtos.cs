@@ -45,7 +45,7 @@ public sealed record CompanyDealDetailDto(
     IReadOnlyList<string> AvailableActions);
 
 public sealed record InstallmentFundSessionDto(
-    Guid PaymentId, long CompanyDealId, long InstallmentId, string Status, decimal Amount, string Currency,
+    Guid PaymentId, long CompanyDealId, long InstallmentId, string DealStatus, string Status, decimal Amount, string Currency,
     string Provider, string ProviderPaymentId, string RedirectUrl);
 
 // ---------- Mapper ----------

@@ -125,7 +125,9 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         var fund = await Post(payer.Client, $"/api/v1/company-deals/{dealId}/installments/{installmentId}/fund", null, Key());
         fund.StatusCode.Should().Be(HttpStatusCode.OK, await fund.Content.ReadAsStringAsync());
-        var providerPaymentId = (await Data(fund)).GetProperty("providerPaymentId").GetString()!;
+        var data = await Data(fund);
+        data.GetProperty("dealStatus").GetString().Should().Be("active");
+        var providerPaymentId = data.GetProperty("providerPaymentId").GetString()!;
         var body = JsonSerializer.Serialize(new { eventId = "evt_" + Key(), type = "payment.succeeded", providerPaymentId, amount, currency = "SAR" });
         var webhook = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments/webhook")
         {

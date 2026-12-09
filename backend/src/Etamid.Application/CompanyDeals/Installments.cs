@@ -266,7 +266,7 @@ public sealed class FundInstallmentHandler(
         }
 
         var dto = new InstallmentFundSessionDto(
-            payment.PublicId, deal.Id, installment.Id, ApiNames.Of(payment.Status), payment.Amount, payment.Currency,
+            payment.PublicId, deal.Id, installment.Id, ApiNames.Of(deal.Status), ApiNames.Of(payment.Status), payment.Amount, payment.Currency,
             payment.Provider, payment.ProviderPaymentId ?? string.Empty, redirectUrl);
 
         idempotency.Stage(userId, r.IdempotencyKey, "POST /company-deals/{id}/installments/{installmentId}/fund", requestHash, 200, JsonSerializer.Serialize(dto));
