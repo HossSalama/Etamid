@@ -16,7 +16,12 @@ public sealed record CompanyInstallmentInput(string? Label, decimal Amount, Date
 public sealed record CompanyDealSummaryDto(
     long Id, long Number, string Title, string CounterpartyName, string CounterpartyCode, string? CounterpartyPhone,
     decimal TotalAmount, string Currency, string Status, string Role,
-    DateOnly StartDate, DateTime CreatedAt, IReadOnlyList<string> AvailableActions);
+    DateOnly StartDate, DateTime CreatedAt, IReadOnlyList<string> AvailableActions,
+    // When the deal completed (all installments paid); null until completed.
+    // Support WhatsApp is the platform number from the settings table
+    // (same source as GET /lookups/ticket-subjects), so the cards show the
+    // contact number without a second call.
+    DateTime? CompletedAt = null, string? SupportWhatsapp = null);
 
 public sealed record CompanyInstallmentDto(
     long Id, byte Order, string? Label, decimal Amount, DateOnly DueDate, string Status,
@@ -42,7 +47,10 @@ public sealed record CompanyDealDetailDto(
     long? RejectReasonId, string? RejectNote,
     DateTime? SubmittedAt, DateTime? AcceptedAt, DateTime? CompletedAt, DateTime CreatedAt,
     IReadOnlyList<CompanyInstallmentDto> Installments, IReadOnlyList<CompanyPenaltyDto> Penalties,
-    IReadOnlyList<string> AvailableActions);
+    IReadOnlyList<string> AvailableActions,
+    // Support WhatsApp from the settings table (same source as
+    // GET /lookups/ticket-subjects).
+    string? SupportWhatsapp = null);
 
 public sealed record InstallmentFundSessionDto(
     Guid PaymentId, long CompanyDealId, long InstallmentId, string DealStatus, string Status, decimal Amount, string Currency,
@@ -114,6 +122,13 @@ public static class CompanyDealMapper
                 InstallmentActions(i, deal, viewerId));
         }).ToList();
 
+        // Support WhatsApp from the settings table — same value the
+        // ticket-subjects lookup returns.
+        var supportWhatsapp = await db.AppSettings.AsNoTracking()
+            .Where(s => s.Key == "support_whatsapp")
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync(ct) ?? string.Empty;
+
         return new CompanyDealDetailDto(
             deal.Id, deal.Number, deal.Title, deal.Details, deal.TotalAmount, deal.Currency,
             ApiNames.Of(deal.Status), RoleOf(deal, viewerId),
@@ -133,15 +148,15 @@ public static class CompanyDealMapper
             penalties.Select(p => new CompanyPenaltyDto(
                 p.Id, p.InstallmentId, p.PenaltyPercent, p.BaseAmount, p.PenaltyAmount,
                 p.DaysLate, ApiNames.Of(p.Status), p.WaiverReason, p.AppliedAt)).ToList(),
-            DealActions(deal, viewerId, installmentDtos));
+            DealActions(deal, viewerId, installmentDtos), supportWhatsapp);
     }
 
     public static CompanyDealSummaryDto ToSummary(
         CompanyDeal deal, string counterpartyName, string counterpartyCode, long viewerId,
-        IReadOnlyList<string> availableActions)
+        IReadOnlyList<string> availableActions, string? supportWhatsapp = null)
         => new(deal.Id, deal.Number, deal.Title, counterpartyName, counterpartyCode, deal.CounterpartyPhone,
             deal.TotalAmount, deal.Currency, ApiNames.Of(deal.Status), RoleOf(deal, viewerId),
-            deal.StartDate, deal.CreatedAt, availableActions);
+            deal.StartDate, deal.CreatedAt, availableActions, deal.CompletedAt, supportWhatsapp);
 
     /// <summary>Deal-level actions for the viewer (installment actions live on each installment).</summary>
     public static IReadOnlyList<string> DealActions(CompanyDeal deal, long viewerId, IReadOnlyList<CompanyInstallmentDto> installments)

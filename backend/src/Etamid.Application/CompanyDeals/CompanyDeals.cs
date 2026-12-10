@@ -447,6 +447,13 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
         var others = await db.Users.AsNoTracking()
             .Where(u => otherIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, ct);
 
+        // Support WhatsApp from the settings table — same value the
+        // ticket-subjects lookup returns, on every deal card.
+        var supportWhatsapp = await db.AppSettings.AsNoTracking()
+            .Where(s => s.Key == "support_whatsapp")
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync(ct) ?? string.Empty;
+
         var items = deals.Select(d =>
         {
             var otherId = d.CreatorUserId == userId ? d.CounterpartyUserId!.Value : d.CreatorUserId;
@@ -460,7 +467,7 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
                 i.ApprovalRequestedAt, i.ApprovalDeadlineAt, i.ApprovedAt, i.PaidAt,
                 fundedIds.Contains(i.Id), null, null, null, [])).ToList();
             return CompanyDealMapper.ToSummary(d, displayName, other?.Code ?? string.Empty, userId,
-                CompanyDealMapper.DealActions(d, userId, mine));
+                CompanyDealMapper.DealActions(d, userId, mine), supportWhatsapp);
         }).ToList();
         return new PagedResult<CompanyDealSummaryDto>(items, page, pageSize, total);
     }
