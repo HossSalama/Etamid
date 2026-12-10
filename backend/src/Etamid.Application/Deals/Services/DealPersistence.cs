@@ -99,6 +99,13 @@ internal static class DealMapper
             rejectReason = reason is null ? null : LanguageHelper.Pick(reason.NameAr, reason.NameEn);
         }
 
+        // Support WhatsApp from the settings table — same value the
+        // ticket-subjects lookup returns.
+        var supportWhatsapp = await db.AppSettings.AsNoTracking()
+            .Where(s => s.Key == "support_whatsapp")
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync(ct) ?? string.Empty;
+
         // DealAvatar is the deal's product image under the name the Flutter app
         // asks for — deliberately the same value as ImageUrl, not a second image.
         return new DealDetailDto(
@@ -115,7 +122,7 @@ internal static class DealMapper
             DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now, d.IsDisputed),
             d.DealDetails, walletAvailableBalance,
             rejectReason, d.RejectNote,
-            shippingCompanyName, d.PaymentMethodCode);
+            shippingCompanyName, d.PaymentMethodCode, supportWhatsapp);
     }
 
     /// <summary>

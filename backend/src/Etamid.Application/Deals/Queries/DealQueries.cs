@@ -94,6 +94,13 @@ public sealed class GetMyDealsHandler(IApplicationDbContext db, ICurrentUser cur
             ? new Dictionary<long, Domain.Identity.Address>()
             : await db.Addresses.AsNoTracking().Where(a => addressIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
 
+        // Support WhatsApp from the settings table — same value the
+        // ticket-subjects lookup returns, on every deal card.
+        var supportWhatsapp = await db.AppSettings.AsNoTracking()
+            .Where(s => s.Key == "support_whatsapp")
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync(ct) ?? string.Empty;
+
         IReadOnlyList<DealSummaryDto> items = deals.Select(d =>
         {
             var otherId = d.BuyerId == userId ? d.SellerId : d.BuyerId;
@@ -128,7 +135,7 @@ public sealed class GetMyDealsHandler(IApplicationDbContext db, ICurrentUser cur
                 counterpartyAvatarUrl, other?.PhoneNormalized,
                 d.DealDetails, d.DurationValue, ApiNames.Of(d.DurationUnit),
                 company is null ? null : LanguageHelper.Pick(company.NameAr, company.NameEn),
-                d.PaymentMethodCode);
+                d.PaymentMethodCode, d.CompletedAt, supportWhatsapp);
         }).ToList();
 
         return new PagedResult<DealSummaryDto>(items, page, pageSize, total);
