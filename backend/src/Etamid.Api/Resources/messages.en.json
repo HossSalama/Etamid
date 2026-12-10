@@ -138,7 +138,7 @@
   "WALLET_WITHDRAWAL_APPROVED": "The withdrawal request was approved.",
   "WALLET_WITHDRAWAL_REJECTED": "The withdrawal request was rejected.",
   "WALLET_WITHDRAWAL_COMPLETED": "The withdrawal was completed and the bank reference recorded.",
-  "DEAL_CREATED": "Deal sent to the seller.",
+  "DEAL_CREATED": "Deal sent to the buyer.",
   "DEAL_ACCEPTED": "Deal accepted. The terms are now locked.",
   "DEAL_REJECTED": "Deal rejected.",
   "DEAL_FUNDING_STARTED": "Payment session created.",

@@ -138,7 +138,7 @@
   "WALLET_WITHDRAWAL_APPROVED": "تمت الموافقة على طلب السحب.",
   "WALLET_WITHDRAWAL_REJECTED": "تم رفض طلب السحب.",
   "WALLET_WITHDRAWAL_COMPLETED": "تم إتمام السحب وتسجيل مرجع التحويل.",
-  "DEAL_CREATED": "تم إرسال المعاملة إلى البائع.",
+  "DEAL_CREATED": "تم إرسال المعاملة إلى المشتري.",
   "DEAL_ACCEPTED": "تم قبول المعاملة، وأصبحت الشروط مثبّتة.",
   "DEAL_REJECTED": "تم رفض المعاملة.",
   "DEAL_FUNDING_STARTED": "تم إنشاء جلسة الدفع.",
