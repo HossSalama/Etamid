@@ -143,15 +143,13 @@ public class DealBadgeTests
     }
 
     [Fact]
-    public void Disputed_deal_has_no_badge_even_though_it_still_reads_inspection()
+    public void Inspection_deal_counts_down_to_its_deadline()
     {
-        // A dispute no longer moves the deal out of Inspection, but its clock is
-        // frozen (auto-release is blocked), so a live countdown would mislead.
-        DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(9), Now.AddHours(2), Now, isDisputed: true)
-            .Should().BeNull();
+        // A dispute stays in place (the deal still reads Inspection) and the
+        // badge keeps showing the inspection deadline while it is open.
+        var badge = DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(9), Now.AddHours(2), Now);
 
-        // The same deal undisputed still counts down.
-        DealBadge.For(DealStatus.Inspection, TimeSpan.FromDays(9), Now.AddHours(2), Now, isDisputed: false)
-            .Should().NotBeNull();
+        badge.Should().NotBeNull();
+        badge!.RemainingSeconds.Should().Be(2 * 60 * 60);
     }
 }

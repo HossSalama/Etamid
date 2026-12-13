@@ -129,7 +129,7 @@ public sealed class GetMyDealsHandler(IApplicationDbContext db, ICurrentUser cur
                 d.CreatedAt, DealActions.For(d, userId, now, pendingEdit, ratedDealIds.Contains(d.Id), openDisputeDealIds.Contains(d.Id)), imageUrl,
                 d.NeedShipping, company?.NameAr, company?.NameEn, addressText, shippingLatitude, shippingLongitude,
                 otherId,
-                DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now, d.IsDisputed),
+                DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
                 store?.StoreName,
                 d.Description,
                 counterpartyAvatarUrl, other?.PhoneNormalized,

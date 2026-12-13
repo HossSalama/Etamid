@@ -14,13 +14,13 @@ public sealed record DealBadgeDto(string Text, string Color, int RemainingSecond
 /// badge shows the full duration — a 30-day deal reads "30 days left"
 /// however long it has been waiting. During inspection the duration runs
 /// down from funding, so the badge counts InspectionEndsAt live. Every
-/// other status has no running clock, so no badge (disputed and
-/// refund-pending are frozen; released and beyond are done). The Funded /
-/// InDelivery branches below are kept for old rows only: since the deliver
-/// step was removed (Dec 2026) funding moves a deal straight to Inspection.
-/// <paramref name="isDisputed"/> freezes the badge too: since Dec 2026 a
-/// dispute no longer moves the deal out of Inspection, but auto-release is
-/// blocked while one is open, so a live countdown would be misleading.
+/// other status has no running clock, so no badge (refund-pending is
+/// frozen; released and beyond are done). The Funded / InDelivery branches
+/// below are kept for old rows only: since the deliver step was removed
+/// (Dec 2026) funding moves a deal straight to Inspection. A disputed deal
+/// keeps its badge: the dispute stays in place (the deal still reads
+/// Inspection) and the countdown keeps showing the inspection deadline
+/// even though auto-release is blocked while the dispute is open.
 /// </summary>
 public static class DealBadge
 {
@@ -28,11 +28,8 @@ public static class DealBadge
     private static readonly TimeSpan RedWithin = TimeSpan.FromHours(6);
 
     public static DealBadgeDto? For(
-        DealStatus status, TimeSpan duration, DateTime? inspectionEndsAt, DateTime now, bool isDisputed = false)
+        DealStatus status, TimeSpan duration, DateTime? inspectionEndsAt, DateTime now)
     {
-        // A disputed deal shows no countdown: its clock is frozen, not running.
-        if (isDisputed) return null;
-
         TimeSpan? remaining = status switch
         {
             DealStatus.PendingAcceptance => duration,
