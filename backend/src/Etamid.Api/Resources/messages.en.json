@@ -223,6 +223,7 @@
   "DISPUTE_INFO_REQUESTED": "More information was requested from the buyer.",
   "DISPUTE_DECIDED": "The dispute was decided and the decision executed.",
   "DISPUTE_AGREEMENT_EXECUTED": "The agreement between the parties was executed.",
+  "DISPUTE_CLOSED": "The dispute was closed and the deal continues.",
   "DISPUTE_DOCUMENTS_SENT": "The dispute documents were sent to the buyer.",
   "NOTIF_DEAL_REQUEST_TITLE": "New deal request",
   "NOTIF_DEAL_REQUEST_BODY": "You received a new deal request: {0}",

@@ -23,6 +23,12 @@ public sealed partial class AdminController
     public async Task<IActionResult> RequestDisputeInfo(long disputeId, RequestDisputeInfoCommand command, CancellationToken ct)
         => Respond(await Sender.Send(command with { DisputeId = disputeId }, ct), "DISPUTE_INFO_REQUESTED");
 
+    // The admin decides the dispute (13 Dec 2026): "refunded" returns the full
+    // amount to the buyer's wallet; "inspection" continues the deal as it was.
+    [HttpPost("disputes/{disputeId:long}/decide")]
+    public async Task<IActionResult> DecideDispute(long disputeId, DecideDisputeCommand command, CancellationToken ct)
+        => Respond(await Sender.Send(command with { DisputeId = disputeId }, ct), "DISPUTE_DECIDED");
+
     // The admin never decides a dispute (16 Nov 2026): this executes what the
     // buyer and the seller agreed between themselves, through the admin.
     [HttpPost("disputes/{disputeId:long}/execute-agreement")]

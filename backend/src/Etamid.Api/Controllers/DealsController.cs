@@ -193,6 +193,12 @@ public sealed class DealsController : BaseApiController
     public async Task<IActionResult> GetDispute(long id, CancellationToken ct)
         => Respond(await Sender.Send(new GetDisputeQuery(id), ct));
 
+    // The parties agreed between themselves: the buyer closes the dispute and
+    // the deal continues as it was (13 Dec 2026). No body.
+    [HttpPost("{id:long}/dispute/close")]
+    public async Task<IActionResult> CloseDispute(long id, CancellationToken ct)
+        => Respond(await Sender.Send(new CloseDisputeCommand(id), ct), "DISPUTE_CLOSED");
+
     [HttpPost("{id:long}/dispute/messages")]
     [Consumes("application/json")]
     public async Task<IActionResult> PostDisputeMessage(long id, PostDisputeMessageCommand command, CancellationToken ct)

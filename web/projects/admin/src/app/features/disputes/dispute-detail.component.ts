@@ -43,8 +43,15 @@ export class DisputeDetailComponent implements OnInit {
   protected msgLoading   = signal(false);
   protected msgError     = signal('');
 
-  // Same permission code as before (admin.disputes.decide): it now gates the
-  // operator actions above instead of a decision. The code itself is seeded
+  // Admin decision (13 Dec 2026): refunded / back to inspection, confirmed
+  // in a modal before anything is sent.
+  protected decideChoice  = signal<'refunded' | 'inspection' | null>(null);
+  protected decideNote    = signal('');
+  protected decideLoading = signal(false);
+  protected decideError   = signal('');
+
+  // Same permission code as before (admin.disputes.decide): it gates the
+  // operator actions above and the decision. The code itself is seeded
   // in the database, so it is kept unchanged.
   protected readonly canOperate = this.auth.hasPermission('admin.disputes.decide');
 
@@ -136,6 +143,28 @@ export class DisputeDetailComponent implements OnInit {
         else this.msgError.set(res.message ?? this.lang.t('error_generic'));
       },
       error: (err: HttpErrorResponse) => { this.msgLoading.set(false); this.msgError.set(err.error?.message ?? this.lang.t('error_generic')); },
+    });
+  }
+
+  protected openDecide(choice: 'refunded' | 'inspection'): void {
+    this.decideChoice.set(choice); this.decideNote.set(''); this.decideError.set('');
+  }
+  protected closeDecide(): void { this.decideChoice.set(null); this.decideLoading.set(false); }
+
+  protected submitDecide(): void {
+    const choice = this.decideChoice();
+    if (this.decideLoading() || !choice) return;
+    this.decideLoading.set(true); this.decideError.set('');
+    this.api.decideDispute(this.dispute()!.id, {
+      decision: choice,
+      note: this.decideNote().trim() || undefined,
+    }).subscribe({
+      next: (res) => {
+        this.decideLoading.set(false);
+        if (res.success) { if (res.data) this.dispute.set(res.data as Dispute); this.closeDecide(); }
+        else this.decideError.set(res.message ?? this.lang.t('error_generic'));
+      },
+      error: (err: HttpErrorResponse) => { this.decideLoading.set(false); this.decideError.set(err.error?.message ?? this.lang.t('error_generic')); },
     });
   }
 

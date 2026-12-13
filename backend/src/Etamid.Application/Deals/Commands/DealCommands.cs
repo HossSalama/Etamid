@@ -297,9 +297,16 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
         if (hold.Status == EscrowStatus.Held) hold.Status = EscrowStatus.FrozenDispute;
         else if (hold.Status != EscrowStatus.Released) return DealErrors.EscrowNotHeld;
 
+        // A deal may see more than one dispute over its life (buyer closed one
+        // after agreeing, then opened another inside the window — 13 Dec 2026).
+        // The number stays DSP-{dealId} for the first and gains a -2/-3 suffix
+        // after that, because Number has a unique index.
+        var previousDisputes = await db.Disputes.CountAsync(d => d.DealId == deal.Id, ct);
         var dispute = new Dispute
         {
-            Number = $"DSP-{deal.Id:D6}",
+            Number = previousDisputes == 0
+                ? $"DSP-{deal.Id:D6}"
+                : $"DSP-{deal.Id:D6}-{previousDisputes + 1}",
             DealId = deal.Id,
             OpenedById = userId,
             AgainstUserId = deal.SellerId,

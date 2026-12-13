@@ -581,6 +581,12 @@ export class DealsService {
     return this.http.get<ApiResponse<DisputeDetail>>(`${this.baseUrl}/deals/${dealId}/dispute`);
   }
 
+  /** The parties agreed between themselves: the buyer closes the dispute and
+   *  the deal continues as it was (13 Dec 2026). */
+  closeDispute(dealId: number): Observable<ApiResponse<DisputeDetail>> {
+    return this.http.post<ApiResponse<DisputeDetail>>(`${this.baseUrl}/deals/${dealId}/dispute/close`, null);
+  }
+
   uploadDisputeFile(file: File): Observable<ApiResponse<{ fileId: string; url: string }>> {
     const formData = new FormData();
     formData.append('file', file, file.name);

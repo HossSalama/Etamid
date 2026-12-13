@@ -223,6 +223,7 @@
   "DISPUTE_INFO_REQUESTED": "تم طلب معلومات إضافية من المشتري.",
   "DISPUTE_DECIDED": "تم الفصل في النزاع وتنفيذ القرار.",
   "DISPUTE_AGREEMENT_EXECUTED": "تم تنفيذ الاتفاق بين الطرفين.",
+  "DISPUTE_CLOSED": "تم إغلاق النزاع والصفقة مستمرة.",
   "DISPUTE_DOCUMENTS_SENT": "تم إرسال مستندات النزاع إلى المشتري.",
   "NOTIF_DEAL_REQUEST_TITLE": "طلب صفقة جديد",
   "NOTIF_DEAL_REQUEST_BODY": "وصل لك طلب صفقة جديد: {0}",

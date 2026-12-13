@@ -75,7 +75,12 @@ public static class DisputeMapper
         Dispute dispute, long dealBuyerId, long dealSellerId, long viewerId)
     {
         if (!IsOpen(dispute.Status)) return [];
-        if (viewerId == dealBuyerId || viewerId == dealSellerId)
+        // The buyer talks to the admin and may close the dispute after
+        // agreeing with the seller (13 Dec 2026); the seller gets no actions
+        // (the mapper also empties the seller view).
+        if (viewerId == dealBuyerId)
+            return ["send_message", "close_dispute"];
+        if (viewerId == dealSellerId)
             return ["send_message"];
         return [];
     }

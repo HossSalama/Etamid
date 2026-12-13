@@ -16,7 +16,7 @@ public static class DealStateMachine
         [DealStatus.Funded] = [],
         [DealStatus.InDelivery] = [],
         [DealStatus.Inspection] = [DealStatus.Released, DealStatus.Disputed, DealStatus.RefundPending],
-        [DealStatus.Disputed] = [DealStatus.Released, DealStatus.RefundPending],
+        [DealStatus.Disputed] = [DealStatus.Released, DealStatus.RefundPending, DealStatus.Inspection],
         [DealStatus.RefundPending] = [DealStatus.Refunded],
         // Released is terminal EXCEPT for dispute resolution: a dispute no longer
         // moves the deal anywhere (Dec 2026 — the deal stays in its tab while a

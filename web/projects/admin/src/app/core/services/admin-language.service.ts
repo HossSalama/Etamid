@@ -249,6 +249,12 @@ export class AdminLanguageService {
       dis_sender_buyer:     'مشتري',
       dis_sender_seller:    'بائع',
       dis_sender_admin:     'مشرف',
+      dis_decide:           'الفصل في النزاع',
+      dis_decide_refunded:  'استرداد للمشتري',
+      dis_decide_inspection:'إعادة إلى الفحص',
+      dis_decide_refunded_confirm:  'سيعود المبلغ كاملاً إلى محفظة المشتري وينتهي النزاع. هل تؤكد القرار؟',
+      dis_decide_inspection_confirm:'ستستمر الصفقة كما هي في مرحلة الفحص دون تحريك أي مبلغ. هل تؤكد القرار؟',
+      dis_decide_note:      'ملاحظة القرار (اختياري)',
 
       // Support tickets
       sup_title:            'طلبات الدعم',
@@ -663,6 +669,12 @@ export class AdminLanguageService {
       dis_sender_buyer:     'Buyer',
       dis_sender_seller:    'Seller',
       dis_sender_admin:     'Admin',
+      dis_decide:           'Decide the Dispute',
+      dis_decide_refunded:  'Refund the Buyer',
+      dis_decide_inspection:'Back to Inspection',
+      dis_decide_refunded_confirm:  'The full amount returns to the buyer wallet and the dispute ends. Confirm this decision?',
+      dis_decide_inspection_confirm:'The deal continues in inspection and no money moves. Confirm this decision?',
+      dis_decide_note:      'Decision note (optional)',
 
       // Support tickets
       sup_title:            'Support Tickets',

@@ -87,14 +87,26 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               </div>
             }
 
-            @if (dispute()!.status === 'closed') {
+            @if (dispute()!.status === 'closed' || dispute()!.status === 'resolved_buyer' || dispute()!.status === 'resolved_seller') {
               <div class="dispute-decision-box">
                 <strong>⚖️ {{ lang.t('dispute_decision') }}:</strong>
-                <span>{{ lang.t('dispute_resolution_' + dispute()!.resolution) }}</span>
+                <span>{{ lang.t('dispute_status_' + dispute()!.status) }}</span>
                 @if (dispute()!.resolutionNote) {
                   <p class="decision-note">{{ dispute()!.resolutionNote }}</p>
                 }
               </div>
+            }
+
+            @if (dispute()!.availableActions.includes('close_dispute')) {
+              <button
+                type="button"
+                class="btn btn-outline-coral"
+                style="width: fit-content;"
+                (click)="closeDispute()"
+                [disabled]="isClosing()"
+              >
+                {{ lang.t('dispute_close') }}
+              </button>
             }
           </section>
 
@@ -337,6 +349,7 @@ export class DisputePageComponent implements OnInit {
   readonly dispute = signal<DisputeDetail | null>(null);
   readonly isLoading = signal(true);
   readonly isSending = signal(false);
+  readonly isClosing = signal(false);
   readonly error = signal<string | null>(null);
   readonly messageFileName = signal<string | null>(null);
 
@@ -420,6 +433,28 @@ export class DisputePageComponent implements OnInit {
     } else {
       sendWithFileId(null);
     }
+  }
+
+  /** The parties agreed between themselves: the buyer closes the dispute and
+   *  the deal continues as it was (13 Dec 2026). */
+  closeDispute(): void {
+    if (this.isClosing() || !globalThis.confirm(this.lang.t('dispute_close_confirm'))) return;
+    this.isClosing.set(true);
+    this.error.set(null);
+    this.dealsApi.closeDispute(this.dealId).subscribe({
+      next: (response) => {
+        this.isClosing.set(false);
+        if (!response.success || !response.data) {
+          this.error.set(this.errorKey(response));
+          return;
+        }
+        this.dispute.set(response.data);
+      },
+      error: (err: unknown) => {
+        this.isClosing.set(false);
+        this.error.set(this.errorKey(err));
+      },
+    });
   }
 
   formatDate(isoString: string | null | undefined): string {

@@ -237,6 +237,18 @@ export class AdminApiService {
     );
   }
 
+  /** Admin decision (13 Dec 2026): refunded = full amount back to the buyer
+   *  wallet; inspection = the deal continues as it was. */
+  decideDispute(
+    disputeId: number,
+    body: { decision: 'refunded' | 'inspection'; note?: string },
+  ): Observable<ApiResponse<Dispute>> {
+    return this.http.post<ApiResponse<Dispute>>(
+      `/api/v1/admin/disputes/${disputeId}/decide`,
+      body,
+    );
+  }
+
   postDisputeMessage(
     disputeId: number,
     body: { message: string; isInternalNote?: boolean },

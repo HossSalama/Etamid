@@ -279,9 +279,11 @@ public sealed class Deal : AuditableEntity<long>
     /// the buyer has <see cref="PostCompletionDisputeWindowDays"/> days from <see cref="CompletedAt"/>
     /// — the money is already with the seller, so the dispute no longer freezes escrow.
     /// The deal itself does NOT move: it stays Inspection (or Released) while the dispute
-    /// is open, so it stays in its tab (Dec 2026). Only the resolution moves it, to
-    /// Released or Refunded. <see cref="IsDisputed"/> is what freezes release, and it
-    /// is never cleared — one dispute per deal, forever.
+    /// is open, so it stays in its tab (Dec 2026). Only a refund decision moves it, to
+    /// Refunded. <see cref="IsDisputed"/> is what freezes release; it is cleared when the
+    /// dispute ends without a refund (admin returns the deal to inspection, or the buyer
+    /// closes the dispute after agreeing with the seller — 13 Dec 2026), so the buyer may
+    /// open a new dispute while still inside the window.
     /// </summary>
     public Result OpenDispute(long actorId, DateTime now)
     {
@@ -314,6 +316,7 @@ public sealed class Deal : AuditableEntity<long>
         // A dispute opened after completion already has a CompletedAt: keep the original
         // completion time instead of overwriting it with the resolution time.
         CompletedAt ??= now;
+        IsDisputed = false;
         if (Status != DealStatus.Released)
             Move(DealStatus.Released, null, ActorType.Admin, null);
         return Result.Success();
@@ -327,8 +330,54 @@ public sealed class Deal : AuditableEntity<long>
             return DealErrors.InvalidState;
 
         CompletedAt = now;
+        IsDisputed = false;
         Move(DealStatus.RefundPending, null, ActorType.Admin, null);
         Move(DealStatus.Refunded, null, ActorType.Admin, null);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The dispute ends and the deal continues as it was (13 Dec 2026): the admin
+    /// decided the deal goes back to inspection, or the buyer closed the dispute
+    /// after agreeing with the seller. No money moves here. An Inspection deal
+    /// stays Inspection (release is available again; the original inspection
+    /// deadline stands — it is never shifted), a deal that was already Released
+    /// stays Released, and an old Disputed row returns to Inspection.
+    /// </summary>
+    public Result EndDisputeContinue()
+    {
+        if (!IsDisputed || Status is not (DealStatus.Inspection or DealStatus.Released or DealStatus.Disputed))
+            return DealErrors.InvalidState;
+
+        IsDisputed = false;
+        if (Status == DealStatus.Disputed)
+            Move(DealStatus.Inspection, null, ActorType.Admin, null);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The admin decided Refunded on a deal that was already Released, but the
+    /// seller's wallet cannot cover the clawback yet: the deal waits in
+    /// RefundPending until the balance covers it, then the maintenance worker
+    /// completes the refund (13 Dec 2026).
+    /// </summary>
+    public Result MarkRefundPendingAfterDispute(DateTime now)
+    {
+        if (!IsDisputed || Status is not (DealStatus.Inspection or DealStatus.Released or DealStatus.Disputed))
+            return DealErrors.InvalidState;
+
+        CompletedAt = now;
+        IsDisputed = false;
+        Move(DealStatus.RefundPending, null, ActorType.Admin, null);
+        return Result.Success();
+    }
+
+    /// <summary>The pending refund was covered and executed: RefundPending -&gt; Refunded.</summary>
+    public Result CompletePendingRefund()
+    {
+        if (Status != DealStatus.RefundPending) return DealErrors.InvalidState;
+
+        Move(DealStatus.Refunded, null, ActorType.System, null);
         return Result.Success();
     }
 

@@ -56,6 +56,9 @@ public sealed class EscrowMaintenanceWorker(
         foreach (var dealId in due.ExpireDealIds)
             await RunAsync(new ExpireDealCommand(dealId), "expire", dealId, ct);
 
+        foreach (var dealId in due.RefundPendingDealIds)
+            await RunAsync(new Etamid.Application.Disputes.CompletePendingRefundCommand(dealId), "complete-pending-refund", dealId, ct);
+
         // Company installments: mark the overdue ones and apply penalties
         // past their grace period (one run covers both; see
         // RunCompanyInstallmentMaintenanceCommand).

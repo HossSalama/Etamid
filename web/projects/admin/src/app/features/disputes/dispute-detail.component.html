@@ -100,6 +100,8 @@
       <div class="admin-card-body" style="display:flex;gap:0.75rem;flex-wrap:wrap">
         <button class="btn btn-secondary" (click)="openReqInfo()">{{ lang.t('dis_request_info') }}</button>
         <button class="btn btn-secondary" (click)="openSendDocs()">{{ lang.t('dis_send_documents') }}</button>
+        <button class="btn btn-primary" (click)="openDecide('refunded')">{{ lang.t('dis_decide_refunded') }}</button>
+        <button class="btn btn-primary" (click)="openDecide('inspection')">{{ lang.t('dis_decide_inspection') }}</button>
       </div>
     </div>
   }
@@ -157,6 +159,31 @@
         <button class="btn btn-secondary" (click)="closeSendDocs()" [disabled]="sendDocsLoading()">{{ lang.t('cancel') }}</button>
         <button class="btn btn-primary" (click)="submitSendDocs()" [disabled]="sendDocsLoading() || !sendDocsFiles().length">
           @if (sendDocsLoading()) { <span class="spinner spinner-sm"></span> }
+          {{ lang.t('confirm') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (decideChoice()) {
+  <div class="modal-backdrop" (click)="closeDecide()">
+    <div class="modal-box" (click)="$event.stopPropagation()">
+      <div class="modal-header"><h3 class="modal-title">{{ lang.t('dis_decide') }} — {{ lang.t(decideChoice() === 'refunded' ? 'dis_decide_refunded' : 'dis_decide_inspection') }}</h3><button class="btn btn-ghost btn-sm btn-icon" (click)="closeDecide()">✕</button></div>
+      <div class="modal-body">
+        <div style="display:flex;flex-direction:column;gap:1rem">
+          <p style="margin:0;font-size:0.95rem">{{ lang.t(decideChoice() === 'refunded' ? 'dis_decide_refunded_confirm' : 'dis_decide_inspection_confirm') }}</p>
+          <div class="form-group">
+            <label class="form-label">{{ lang.t('dis_decide_note') }}</label>
+            <textarea class="form-control" [(ngModel)]="decideNote" rows="3" maxlength="500"></textarea>
+          </div>
+          @if (decideError()) { <div class="auth-error">{{ decideError() }}</div> }
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" (click)="closeDecide()" [disabled]="decideLoading()">{{ lang.t('cancel') }}</button>
+        <button class="btn btn-primary" (click)="submitDecide()" [disabled]="decideLoading()">
+          @if (decideLoading()) { <span class="spinner spinner-sm"></span> }
           {{ lang.t('confirm') }}
         </button>
       </div>

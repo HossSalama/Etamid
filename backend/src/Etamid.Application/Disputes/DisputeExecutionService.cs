@@ -19,7 +19,8 @@ namespace Etamid.Application.Disputes;
 public sealed class DisputeExecutionService(IApplicationDbContext db, EscrowLedgerService ledger, IClock clock)
 {
     public async Task<Result<DisputeExecutionDto>> ExecuteAsync(
-        Deal deal, Dispute dispute, DisputeResolution resolution, int? sellerPercent, CreatedByType createdBy, CancellationToken ct)
+        Deal deal, Dispute dispute, DisputeResolution resolution, int? sellerPercent, CreatedByType createdBy, CancellationToken ct,
+        DisputeStatus finalStatus = DisputeStatus.Closed)
     {
         if (!DisputeMapper.IsOpen(dispute.Status)) return DisputeErrors.AlreadyResolved;
         // Since Dec 2026 a dispute no longer moves the deal: it stays Inspection or
@@ -110,16 +111,27 @@ public sealed class DisputeExecutionService(IApplicationDbContext db, EscrowLedg
             store.SuccessfulDeals += 1;
         }
 
-        dispute.Status = DisputeStatus.Closed;
+        dispute.Status = finalStatus;
         dispute.Resolution = resolution;
         dispute.ResolvedAt = now;
-        // ResolvedByAdminId stays null: it points at Cycle 9 AdminUsers, not app users
-        // (same as the wallet's ApprovedByAdminId and the company waiver's WaivedByAdminId).
+        // ResolvedByAdminId stays null here: the caller sets it when an admin
+        // executed/decided (it points at Cycle 9 AdminUsers, not app users).
 
-        // The dispute's support ticket mirrors its lifecycle: it closes with the
-        // dispute. It is found by the dispute number in its subject (one dispute per
-        // deal, so at most one auto-created ticket per deal); tickets the user opened
-        // himself about the same deal have their own subject and stay untouched.
+        await CloseDisputeTicketsAsync(deal, dispute, now, ct);
+
+        return new DisputeExecutionDto(
+            dispute.Id, dispute.Number, ApiNames.Of(resolution),
+            staged.Value.SellerAmount, staged.Value.BuyerAmount, fee, ApiNames.Of(deal.Status));
+    }
+
+    /// <summary>
+    /// The dispute's support ticket mirrors its lifecycle: it closes with the
+    /// dispute. It is found by the dispute number in its subject; tickets the
+    /// user opened himself about the same deal have their own subject and stay
+    /// untouched. Stages only; the caller saves.
+    /// </summary>
+    public async Task CloseDisputeTicketsAsync(Deal deal, Dispute dispute, DateTime now, CancellationToken ct)
+    {
         var tickets = await db.SupportTickets
             .Where(t => t.DealId == deal.Id && t.Status != TicketStatus.Closed && t.Subject.Contains(dispute.Number))
             .ToListAsync(ct);
@@ -128,9 +140,19 @@ public sealed class DisputeExecutionService(IApplicationDbContext db, EscrowLedg
             ticket.Status = TicketStatus.Closed;
             ticket.ClosedAt = now;
         }
+    }
 
-        return new DisputeExecutionDto(
-            dispute.Id, dispute.Number, ApiNames.Of(resolution),
-            staged.Value.SellerAmount, staged.Value.BuyerAmount, fee, ApiNames.Of(deal.Status));
+    /// <summary>
+    /// The dispute ended without moving money (admin returned the deal to
+    /// inspection, or the buyer closed it): the escrow hold frozen at opening
+    /// goes back to Held so the normal release path can use it again. A hold
+    /// that was already Released (post-completion dispute) is left alone.
+    /// Stages only; the caller saves.
+    /// </summary>
+    public async Task UnfreezeHoldAsync(Deal deal, CancellationToken ct)
+    {
+        var hold = await db.EscrowHolds.FirstOrDefaultAsync(h => h.DealId == deal.Id, ct);
+        if (hold is { Status: EscrowStatus.FrozenDispute })
+            hold.Status = EscrowStatus.Held;
     }
 }

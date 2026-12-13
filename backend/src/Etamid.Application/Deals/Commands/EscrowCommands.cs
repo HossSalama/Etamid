@@ -563,7 +563,8 @@ public sealed class ReleaseEscrowHandler(
 }
 
 // ======================================================================= Scheduled work (system, never exposed over HTTP)
-public sealed record DueDealsDto(IReadOnlyList<long> ReleaseDealIds, IReadOnlyList<long> ExpireDealIds);
+public sealed record DueDealsDto(
+    IReadOnlyList<long> ReleaseDealIds, IReadOnlyList<long> ExpireDealIds, IReadOnlyList<long> RefundPendingDealIds);
 
 public sealed record GetDueDealsQuery : IRequest<Result<DueDealsDto>>;
 
@@ -583,7 +584,13 @@ public sealed class GetDueDealsHandler(IApplicationDbContext db, IClock clock) :
                         && d.ExpiresAt != null && d.ExpiresAt < now)
             .OrderBy(d => d.ExpiresAt).Select(d => d.Id).Take(50).ToListAsync(ct);
 
-        return new DueDealsDto(release, expire);
+        // Refunds the admin decided after release that the seller wallet could
+        // not cover yet: retried every run until the balance covers them.
+        var refundPending = await db.Deals.AsNoTracking()
+            .Where(d => d.Status == DealStatus.RefundPending)
+            .OrderBy(d => d.Id).Select(d => d.Id).Take(50).ToListAsync(ct);
+
+        return new DueDealsDto(release, expire, refundPending);
     }
 }
 
