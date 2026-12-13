@@ -135,7 +135,7 @@ public sealed class GetMyDealsHandler(IApplicationDbContext db, ICurrentUser cur
                 counterpartyAvatarUrl, other?.PhoneNormalized,
                 d.DealDetails, d.DurationValue, ApiNames.Of(d.DurationUnit),
                 company is null ? null : LanguageHelper.Pick(company.NameAr, company.NameEn),
-                d.PaymentMethodCode, d.CompletedAt, supportWhatsapp);
+                d.PaymentMethodCode, d.CompletedAt, supportWhatsapp, d.IsDisputed);
         }).ToList();
 
         return new PagedResult<DealSummaryDto>(items, page, pageSize, total);

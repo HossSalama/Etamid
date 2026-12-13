@@ -150,7 +150,7 @@ public sealed class GetHomeHandler(
                 counterpartyAvatarUrl, other?.PhoneNormalized,
                 d.DealDetails, d.DurationValue, ApiNames.Of(d.DurationUnit),
                 company is null ? null : LanguageHelper.Pick(company.NameAr, company.NameEn),
-                d.PaymentMethodCode, d.CompletedAt, supportWhatsapp);
+                d.PaymentMethodCode, d.CompletedAt, supportWhatsapp, d.IsDisputed);
         }).ToList();
 
         return Result.Success(new HomeDto(user, walletDto, items, total));

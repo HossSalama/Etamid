@@ -22,7 +22,12 @@ public sealed record DealSummaryDto(
     // Support WhatsApp is the platform number from the settings table
     // (same source as GET /lookups/ticket-subjects), so the cards show the
     // contact number without a second call.
-    DateTime? CompletedAt = null, string? SupportWhatsapp = null)
+    DateTime? CompletedAt = null, string? SupportWhatsapp = null,
+    // True once a dispute was opened on the deal (it stays true after the
+    // dispute closes — one dispute per deal). The card shows the disputed
+    // state from this flag, not from Status: an open dispute no longer
+    // moves the deal out of Inspection/Released.
+    bool IsDisputed = false)
 {
     /// <summary>True when the viewer can open a dispute on this deal right now — the list/home card shows the open-dispute button exactly then. Derived from AvailableActions, so it can never disagree with it.</summary>
     public bool CanOpenDispute => AvailableActions.Contains("dispute");
