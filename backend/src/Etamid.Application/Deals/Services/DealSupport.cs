@@ -45,8 +45,10 @@ public static class DealActions
     /// the deal out of Released, so without it the buyer could rate mid-dispute
     /// (before Dec 2026 the Disputed status hid every action). A resolved dispute
     /// does not hide it — the buyer may still rate after the dispute closes.
+    /// <paramref name="hasAnyDispute"/> hides the dispute action once any dispute
+    /// has ever existed on the deal: exactly one dispute per deal (13 Dec 2026).
     /// </summary>
-    public static IReadOnlyList<string> For(Deal deal, long userId, DateTime now, DealEditRequest? pendingEdit, bool alreadyRated = false, bool hasOpenDispute = false)
+    public static IReadOnlyList<string> For(Deal deal, long userId, DateTime now, DealEditRequest? pendingEdit, bool alreadyRated = false, bool hasOpenDispute = false, bool hasAnyDispute = false)
     {
         var actions = new List<string>();
         var isBuyer = userId == deal.BuyerId;
@@ -82,7 +84,8 @@ public static class DealActions
             case DealStatus.Released when isBuyer:
                 if (!alreadyRated && !hasOpenDispute) actions.Add("rate");
                 // Post-completion dispute: the button lives 3 days from completion, then it goes away.
-                if (!deal.IsDisputed && deal.CompletedAt is { } completed
+                // One dispute per deal, ever: never offered again once one has existed.
+                if (!deal.IsDisputed && !hasAnyDispute && deal.CompletedAt is { } completed
                     && now <= completed.AddDays(Deal.PostCompletionDisputeWindowDays)) actions.Add("dispute");
                 break;
             case DealStatus.Inspection:
@@ -91,7 +94,8 @@ public static class DealActions
                 // another dispute (one dispute per deal, forever).
                 if (isBuyer && !deal.IsDisputed) actions.Add("release");
                 // Only the buyer opens a dispute (design decision, 16 Nov 2026).
-                if (isBuyer && !deal.IsDisputed && deal.InspectionEndsAt is { } ends && now <= ends) actions.Add("dispute");
+                // One dispute per deal, ever: never offered again once one has existed.
+                if (isBuyer && !deal.IsDisputed && !hasAnyDispute && deal.InspectionEndsAt is { } ends && now <= ends) actions.Add("dispute");
                 break;
         }
 

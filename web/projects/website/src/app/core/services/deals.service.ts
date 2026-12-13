@@ -133,6 +133,7 @@ export interface DealDetail {
   feeAmount: number | null;
   sellerNetAmount: number | null;
   isDisputed: boolean;
+  hasDispute?: boolean;
   createdAt: string;
   respondDeadlineAt: string;
   acceptedAt: string | null;

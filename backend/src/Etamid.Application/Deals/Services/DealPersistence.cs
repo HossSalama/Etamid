@@ -75,6 +75,11 @@ internal static class DealMapper
                 x => x.DealId == d.Id
                     && (x.Status == DisputeStatus.UnderReview || x.Status == DisputeStatus.AwaitingInfo), ct);
 
+        // Whether any dispute has EVER existed on this deal (one per deal,
+        // ever — 13 Dec 2026): hides the dispute action for good and lets
+        // clients route contact-support to the existing thread.
+        var hasAnyDispute = await db.Disputes.AsNoTracking().AnyAsync(x => x.DealId == d.Id, ct);
+
         var (companyAr, companyEn, addressText, shippingLatitude, shippingLongitude) =
             await ShippingInfoAsync(db, d, ct);
 
@@ -117,12 +122,12 @@ internal static class DealMapper
             d.CreatedAt, d.RespondDeadlineAt, d.AcceptedAt, d.FundedAt, d.DeliveredAt,
             d.InspectionEndsAt, d.CompletedAt, d.ExpiresAt,
             d.ContractHash, pendingEdit is null ? null : MapEdit(pendingEdit, d),
-            DealActions.For(d, viewerId, now, pendingEdit, alreadyRated, hasOpenDispute), timeline, imageUrl, imageUrl,
+            DealActions.For(d, viewerId, now, pendingEdit, alreadyRated, hasOpenDispute, hasAnyDispute), timeline, imageUrl, imageUrl,
             companyAr, companyEn, addressText, shippingLatitude, shippingLongitude,
             DealBadge.For(d.Status, d.InspectionDuration, d.InspectionEndsAt, now),
             d.DealDetails, walletAvailableBalance,
             rejectReason, d.RejectNote,
-            shippingCompanyName, d.PaymentMethodCode, supportWhatsapp);
+            shippingCompanyName, d.PaymentMethodCode, supportWhatsapp, hasAnyDispute);
     }
 
     /// <summary>

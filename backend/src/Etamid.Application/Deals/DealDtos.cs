@@ -75,7 +75,11 @@ public sealed record DealDetailDto(
     string? ShippingCompanyName = null, string? PaymentMethod = null,
     // Support WhatsApp from the settings table (same source as
     // GET /lookups/ticket-subjects).
-    string? SupportWhatsapp = null)
+    string? SupportWhatsapp = null,
+    // True once any dispute has ever existed on this deal (open, decided or
+    // closed). One dispute per deal, ever (13 Dec 2026): clients route
+    // contact-support to the existing thread instead of the open form.
+    bool HasDispute = false)
 {
     /// <summary>True when the viewer can open a dispute on this deal right now — the detail screen shows the open-dispute button exactly then. Derived from AvailableActions, so it can never disagree with it.</summary>
     public bool CanOpenDispute => AvailableActions.Contains("dispute");

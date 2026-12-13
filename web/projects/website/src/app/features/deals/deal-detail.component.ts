@@ -916,14 +916,17 @@ export class DealDetailComponent {
 
   /**
    * «تواصل مع الدعم» is the single dispute entry while the deal exists:
-   * an open dispute goes to the buyer–admin messages thread; a buyer still
-   * inside the dispute window (inspection, or released within 3 days —
-   * exactly when the API offers the dispute action) goes to the open form;
-   * outside that window it is the normal support form. More than 3 days
-   * after receipt/completion the button is removed from deal detail even
-   * when a dispute is open; the thread then stays reachable through
-   * Support Requests only. The seller reaches the read-only thread when a
-   * dispute exists inside the window, otherwise the normal support form.
+   * an existing dispute — open, decided or closed — goes to the buyer–admin
+   * messages thread (exactly one dispute per deal, ever, so the open form
+   * is never offered again once one has existed); a buyer still inside the
+   * dispute window with no dispute yet (inspection, or released within
+   * 3 days — exactly when the API offers the dispute action) goes to the
+   * open form; outside that window it is the normal support form. More
+   * than 3 days after receipt/completion the button is removed from deal
+   * detail even when a dispute is open; the thread then stays reachable
+   * through Support Requests only. The seller reaches the read-only thread
+   * when a dispute exists inside the window, otherwise the normal support
+   * form.
    */
   readonly contactSupportRoute = computed<(string | number)[] | null>(() => {
     const d = this.deal();
@@ -934,7 +937,7 @@ export class DealDetailComponent {
         return null;
       }
     }
-    if (d.isDisputed) return ['/deals', d.id, 'dispute'];
+    if (d.isDisputed || d.hasDispute) return ['/deals', d.id, 'dispute'];
     if (d.role === 'buyer' && d.availableActions.includes('dispute')) {
       return ['/deals', d.id, 'dispute', 'open'];
     }

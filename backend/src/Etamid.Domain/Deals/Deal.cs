@@ -282,8 +282,9 @@ public sealed class Deal : AuditableEntity<long>
     /// is open, so it stays in its tab (Dec 2026). Only a refund decision moves it, to
     /// Refunded. <see cref="IsDisputed"/> is what freezes release; it is cleared when the
     /// dispute ends without a refund (admin returns the deal to inspection, or the buyer
-    /// closes the dispute after agreeing with the seller — 13 Dec 2026), so the buyer may
-    /// open a new dispute while still inside the window.
+    /// closes the dispute after agreeing with the seller — 13 Dec 2026), so release works
+    /// again. Exactly one dispute per deal, ever: no second dispute may be opened after
+    /// the first ends (enforced in OpenDisputeHandler).
     /// </summary>
     public Result OpenDispute(long actorId, DateTime now)
     {

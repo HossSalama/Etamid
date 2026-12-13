@@ -155,6 +155,7 @@
   "DEAL_INVALID_STATE": "This action is not available in the deal's current state.",
   "DEAL_ACTION_NOT_ALLOWED": "You are not allowed to perform this action on this deal.",
   "DEAL_DISPUTED": "The deal is under dispute, so funds cannot be released.",
+  "DEAL_DISPUTE_ALREADY_EXISTS": "A dispute was already opened for this deal. Only one dispute is allowed per deal.",
   "DEAL_RESPONSE_EXPIRED": "The time to respond to this deal has passed.",
   "DEAL_FUNDING_EXPIRED": "The time to fund this deal has passed.",
   "DEAL_INSPECTION_NOT_ENDED": "The inspection period has not ended yet.",

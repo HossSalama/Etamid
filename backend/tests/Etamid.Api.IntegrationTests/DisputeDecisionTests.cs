@@ -18,8 +18,9 @@ namespace Etamid.Api.IntegrationTests;
 /// "refunded" (full amount back to the buyer's wallet) or "inspection" (the deal
 /// continues as it was, no money moves, the original inspection deadline stands);
 /// if the parties agree between themselves the buyer closes the dispute. The
-/// support ticket auto-opened with the dispute auto-closes in every case, and a
-/// new dispute may be opened afterwards while still inside the window.
+/// support ticket auto-opened with the dispute auto-closes in every case.
+/// Exactly one dispute per deal, ever: no second dispute after a decision or
+/// a buyer close, even inside the window.
 /// </summary>
 public class DisputeDecisionTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
 {
@@ -139,6 +140,10 @@ public class DisputeDecisionTests(EtamidFactory factory) : IClassFixture<EtamidF
         r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await Json(r)).GetProperty("data").GetProperty("id").GetInt64();
     }
+
+    private static Task<HttpResponseMessage> TryOpenDispute(Party buyer, long dealId)
+        => Post(buyer.Client, $"/api/v1/deals/{dealId}/dispute",
+            new { reasonId = DisputeReason, details = "Trying to open a second dispute." });
 
     // ------------------------------------------------------------------ tests
 
@@ -280,16 +285,19 @@ public class DisputeDecisionTests(EtamidFactory factory) : IClassFixture<EtamidF
         (await DealStatusOf(buyer, dealId)).Should().Be("released");
         (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(950m);
 
-        // And a new dispute may be opened inside the 3-day window (number -2).
-        var secondId = await OpenDispute(buyer, dealId);
-        secondId.Should().NotBe(disputeId);
-        var second = await Data(await buyer.Client.GetAsync($"/api/v1/deals/{dealId}/dispute"));
-        second.GetProperty("number").GetString().Should().Be($"DSP-{dealId:D6}-2");
-        second.GetProperty("status").GetString().Should().Be("under_review");
+        // Exactly one dispute per deal: a second open inside the 3-day window
+        // is rejected, and the detail no longer offers the dispute action.
+        var second = await TryOpenDispute(buyer, dealId);
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(second)).Should().Be("DEAL_DISPUTE_ALREADY_EXISTS");
+        var deal = await Data(await buyer.Client.GetAsync($"/api/v1/deals/{dealId}"));
+        deal.GetProperty("hasDispute").GetBoolean().Should().BeTrue();
+        deal.GetProperty("availableActions").EnumerateArray()
+            .Select(a => a.GetString()).Should().NotContain("dispute");
     }
 
     [Fact]
-    public async Task Buyer_closes_dispute_after_agreement_and_can_reopen_inside_window()
+    public async Task Buyer_closes_dispute_after_agreement_and_cannot_reopen()
     {
         var buyer = await NewUser();
         var seller = await NewUser();
@@ -310,20 +318,17 @@ public class DisputeDecisionTests(EtamidFactory factory) : IClassFixture<EtamidF
         (await DealStatusOf(buyer, dealId)).Should().Be("inspection");
         (await OpenTicketCount(dealId)).Should().Be(0);
 
-        // Closing again conflicts; reopening inside the window works.
+        // Closing again conflicts; a second dispute is rejected even inside
+        // the window (exactly one dispute per deal, ever).
         var again = await Post(buyer.Client, $"/api/v1/deals/{dealId}/dispute/close");
         again.StatusCode.Should().Be(HttpStatusCode.OK);
         ErrorCode(await Json(again)).Should().Be("DISPUTE_ALREADY_RESOLVED");
 
-        await OpenDispute(buyer, dealId);
-        var reopened = await Data(await buyer.Client.GetAsync($"/api/v1/deals/{dealId}/dispute"));
-        reopened.GetProperty("number").GetString().Should().Be($"DSP-{dealId:D6}-2");
-        reopened.GetProperty("availableActions").EnumerateArray()
-            .Select(a => a.GetString()).Should().Contain("close_dispute");
+        var second = await TryOpenDispute(buyer, dealId);
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        ErrorCode(await Json(second)).Should().Be("DEAL_DISPUTE_ALREADY_EXISTS");
 
-        // Close the second one too, then release normally.
-        (await Post(buyer.Client, $"/api/v1/deals/{dealId}/dispute/close"))
-            .StatusCode.Should().Be(HttpStatusCode.OK);
+        // Release then works normally.
         (await Post(buyer.Client, $"/api/v1/deals/{dealId}/release", null, Key()))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await WalletBalanceOf(await UserIdOf(seller.Phone))).Should().Be(950m);
