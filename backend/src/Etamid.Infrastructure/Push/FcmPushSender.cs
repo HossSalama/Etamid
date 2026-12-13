@@ -32,17 +32,11 @@ public sealed class FcmPushSender(
             if (tokens.Count == 0)
                 return PushSendOutcome.NoDevices;
 
-            // The notification being pushed is already committed and unread,
-            // so the count includes it: the iOS badge shows the true unread
-            // total the moment the push lands.
-            var badgeCount = await db.Notifications.AsNoTracking()
-                .CountAsync(n => n.UserId == userId && !n.IsRead, ct);
-
             var anySent = false;
             var invalidTokens = new List<string>();
             foreach (var batch in tokens.Chunk(MaxTokensPerBatch))
             {
-                var results = await fcm.SendMulticastAsync(batch, title, body, data, badgeCount, ct);
+                var results = await fcm.SendMulticastAsync(batch, title, body, data, ct);
                 for (var i = 0; i < batch.Length && i < results.Count; i++)
                 {
                     if (results[i].Success)
