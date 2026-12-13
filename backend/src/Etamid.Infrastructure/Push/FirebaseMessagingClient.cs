@@ -39,7 +39,7 @@ public sealed class FirebaseMessagingClient : IFcmClient
 
     public async Task<IReadOnlyList<FcmSendResult>> SendMulticastAsync(
         IReadOnlyList<string> tokens, string title, string body,
-        IReadOnlyDictionary<string, string> data, CancellationToken ct)
+        IReadOnlyDictionary<string, string> data, int badgeCount, CancellationToken ct)
     {
         var messaging = GetMessaging();
         if (messaging is null)
@@ -54,7 +54,24 @@ public sealed class FirebaseMessagingClient : IFcmClient
         {
             Tokens = tokens.ToList(),
             Notification = new FirebaseNotification { Title = title, Body = body },
-            Data = new Dictionary<string, string>(data)
+            Data = new Dictionary<string, string>(data),
+            // iOS: default sound + app-icon badge with the unread count.
+            Apns = new ApnsConfig
+            {
+                Aps = new Aps { Sound = "default", Badge = badgeCount }
+            },
+            // Android: high priority so the push is not deferred while the
+            // device dozes, default sound on the app's notification channel
+            // (the app must create the "etamid_default" channel).
+            Android = new AndroidConfig
+            {
+                Priority = Priority.High,
+                Notification = new AndroidNotification
+                {
+                    Sound = "default",
+                    ChannelId = "etamid_default"
+                }
+            }
         };
 #pragma warning restore CS0618
 
