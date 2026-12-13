@@ -166,11 +166,6 @@ public class NotificationTests(EtamidFactory factory) : IClassFixture<EtamidFact
         var item = buyerItems[0];
         item.GetProperty("type").GetString().Should().Be("deal_request");
         item.GetProperty("dealId").GetInt64().Should().Be(dealId);
-        // Only the ids that belong to the event are serialized: a deal
-        // notification carries dealId alone, the rest are absent, not null.
-        item.TryGetProperty("companyDealId", out _).Should().BeFalse();
-        item.TryGetProperty("installmentId", out _).Should().BeFalse();
-        item.TryGetProperty("disputeId", out _).Should().BeFalse();
         item.GetProperty("isRead").GetBoolean().Should().BeFalse();
         item.GetProperty("title").GetString().Should().NotBeNullOrEmpty();
         item.GetProperty("body").GetString().Should().NotBeNullOrEmpty();

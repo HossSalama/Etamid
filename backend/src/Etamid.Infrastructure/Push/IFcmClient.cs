@@ -14,11 +14,8 @@ public interface IFcmClient
     /// Sends one message to many tokens. Returns one result per token, in
     /// the same order as <paramref name="tokens"/>. Never throws: a
     /// transport failure is reported as failed results.
-    /// <paramref name="badgeCount"/> is the recipient's unread in-app
-    /// notification count, shown as the iOS app-icon badge.
     /// </summary>
     Task<IReadOnlyList<FcmSendResult>> SendMulticastAsync(
         IReadOnlyList<string> tokens, string title, string body,
-        IReadOnlyDictionary<string, string> data, int badgeCount,
-        CancellationToken cancellationToken);
+        IReadOnlyDictionary<string, string> data, CancellationToken cancellationToken);
 }
