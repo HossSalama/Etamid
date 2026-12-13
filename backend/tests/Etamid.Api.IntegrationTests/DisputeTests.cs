@@ -729,13 +729,14 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         await OpenDispute(buyer, dealId);
 
         // The deal stays Inspection — in the In Progress tab, not Completed — and
-        // offers no actions while the dispute is open; the badge freezes too.
+        // offers no actions while the dispute is open. The badge keeps counting
+        // down to the inspection deadline during the dispute (13 Dec 2026).
         (await DealStatusOf(buyer, dealId)).Should().Be("inspection");
         (await DealIdsInTab(buyer, "in_progress")).Should().Contain(dealId);
         (await DealIdsInTab(buyer, "completed")).Should().NotContain(dealId);
         (await AvailableActionsOf(buyer, dealId)).Should().BeEmpty();
         var during = await Data(await buyer.Client.GetAsync($"/api/v1/deals/{dealId}"));
-        during.GetProperty("badge").ValueKind.Should().Be(JsonValueKind.Null);
+        during.GetProperty("badge").ValueKind.Should().NotBe(JsonValueKind.Null);
 
         // The dispute is visible under the buyer's requests, linked to the deal.
         var ticket = TicketWithSubject(await MyTickets(buyer, "open"), $"DSP-{dealId:D6}");
