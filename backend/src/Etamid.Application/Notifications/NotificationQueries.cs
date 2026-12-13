@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Etamid.Application.Common;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
@@ -10,9 +11,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Etamid.Application.Notifications;
 
+/// <summary>
+/// One in-app notification. Only the ids that belong to the event are
+/// serialized: a deal notification carries dealId alone, a dispute carries
+/// dealId + disputeId, a company installment carries companyDealId +
+/// installmentId. The null ids are omitted from the JSON, never sent.
+/// </summary>
 public sealed record NotificationDto(
     long Id, string Type, string Title, string Body, bool IsRead,
-    long? DealId, long? CompanyDealId, long? InstallmentId, long? DisputeId, DateTime CreatedAt);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DealId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CompanyDealId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? InstallmentId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DisputeId,
+    DateTime CreatedAt);
 
 public sealed record UnreadNotificationsDto(int Count);
 

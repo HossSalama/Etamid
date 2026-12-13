@@ -192,15 +192,23 @@ public class FcmPushTests : IClassFixture<EtamidFactory>, IDisposable
 
         _fake.Sent.Should().ContainSingle();
         var sent = _fake.Sent[0];
-        sent.Data["type"].Should().Be("DealRequest");
+        // The push data mirrors the API: snake_case type, DTO field names,
+        // and only the ids that belong to the event.
+        sent.Data["type"].Should().Be("deal_request");
         sent.Data["dealId"].Should().Be(dealId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        sent.Data.Should().NotContainKey("companyDealId");
+        sent.Data.Should().NotContainKey("disputeId");
         sent.Title.Should().NotBeNullOrWhiteSpace();
         sent.Title.Should().Be(sent.Data["titleAr"]);
         sent.Data["titleEn"].Should().NotBeNullOrWhiteSpace();
+        // One unread notification for the buyer: the iOS badge shows 1.
+        sent.BadgeCount.Should().Be(1);
 
         var db = Db();
         var notification = db.Notifications.Single(n => n.UserId == buyer.UserId);
         notification.PushSentAt.Should().NotBeNull();
+        sent.Data["notificationId"].Should()
+            .Be(notification.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -243,7 +251,7 @@ public class FcmPushTests : IClassFixture<EtamidFactory>, IDisposable
     private sealed class FakeFcmClient : IFcmClient
     {
         public Func<IReadOnlyList<string>, IReadOnlyList<FcmSendResult>>? Handler { get; set; }
-        public List<(string Title, string Body, IReadOnlyDictionary<string, string> Data)> Sent { get; } = [];
+        public List<(string Title, string Body, IReadOnlyDictionary<string, string> Data, int BadgeCount)> Sent { get; } = [];
 
         public void Reset()
         {
@@ -253,9 +261,9 @@ public class FcmPushTests : IClassFixture<EtamidFactory>, IDisposable
 
         public Task<IReadOnlyList<FcmSendResult>> SendMulticastAsync(
             IReadOnlyList<string> tokens, string title, string body,
-            IReadOnlyDictionary<string, string> data, CancellationToken ct)
+            IReadOnlyDictionary<string, string> data, int badgeCount, CancellationToken ct)
         {
-            Sent.Add((title, body, data));
+            Sent.Add((title, body, data, badgeCount));
             if (Handler is not null)
                 return Task.FromResult(Handler(tokens));
             return Task.FromResult<IReadOnlyList<FcmSendResult>>(
