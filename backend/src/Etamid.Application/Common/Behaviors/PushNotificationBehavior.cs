@@ -1,5 +1,6 @@
 using System.Globalization;
 using Etamid.Application.Common.Interfaces;
+using Etamid.Application.Deals.Services;
 using Etamid.Application.Notifications;
 using Etamid.Domain.Notifications;
 using Etamid.SharedKernel;
@@ -109,14 +110,19 @@ public sealed class PushNotificationBehavior<TRequest, TResponse>(
     /// (TitleAr/BodyAr — the marketplace's primary language; no per-user
     /// language is stored), while the data payload carries both languages
     /// so the app can re-render in the user's language on tap, plus the ids
-    /// the app needs to open the right screen. FCM data values must be
-    /// strings, so ids are sent as invariant-culture strings.
+    /// the app needs to open the right screen. Keys mirror the API's
+    /// NotificationDto field names and the type value is the API's
+    /// snake_case name, so the app maps push and in-app notifications with
+    /// one table. Only the ids that belong to the event are included.
+    /// FCM data values must be strings, so ids are sent as
+    /// invariant-culture strings.
     /// </summary>
     private static Dictionary<string, string> PushData(Notification notification)
     {
         var data = new Dictionary<string, string>
         {
-            ["type"] = notification.Type.ToString(),
+            ["notificationId"] = notification.Id.ToString(CultureInfo.InvariantCulture),
+            ["type"] = ApiNames.Of(notification.Type),
             ["titleAr"] = notification.TitleAr,
             ["titleEn"] = notification.TitleEn,
             ["bodyAr"] = notification.BodyAr,
