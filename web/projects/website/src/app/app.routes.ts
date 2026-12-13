@@ -154,16 +154,6 @@ export const routes: Routes = [
       ),
   },
   {
-    // Deal failure screen (deal failure.png): buyer did not receive the
-    // product — read-only deal card + link to Contact Us.
-    path: 'deals/:id/not-received',
-    canActivate: [authGuard],
-    loadComponent: () =>
-      import('./features/deals/deal-not-received.component').then(
-        (m) => m.DealNotReceivedComponent
-      ),
-  },
-  {
     path: 'deals/:id',
     loadComponent: () =>
       import('./features/deals/deal-detail.component').then(

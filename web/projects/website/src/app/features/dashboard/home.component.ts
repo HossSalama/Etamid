@@ -1,9 +1,9 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BottomNavComponent, NavTab } from '../../core/components/bottom-nav/bottom-nav.component';
 import { AuthService } from '../../core/services/auth.service';
-import { DealEdit, DealSummary, DealsService, CompanyDealSummary, CompanyDealsHome, LookupItem, UserAddress, Wallet } from '../../core/services/deals.service';
+import { DealSummary, DealsService, CompanyDealSummary, CompanyDealsHome, LookupItem, Wallet } from '../../core/services/deals.service';
 import { LanguageService } from '../../core/services/language.service';
 import { NotificationsService } from '../../core/services/notifications.service';
 
@@ -12,22 +12,27 @@ export interface DealItem {
   code: string;
   counterParty: string;
   counterpartyId: string | null;
-  role: 'مشتري' | 'بائع';
+  /** Raw API role of the signed-in user on this deal: 'buyer' | 'seller'. */
+  role: string;
   title: string;
   description: string;
   amount: number;
   date: string;
-  status: 'pending' | 'in_progress' | 'completed' | 'declined';
-  statusText: string;
-  /** Countdown chip from the deal detail Badge (e.g. «متبقي 3 أيام»). The
-      list endpoint does not carry it, so it is filled in from the detail
-      call — see loadDealDetails(). Null when the deal has no badge. */
-  badgeText: string | null;
+  /** Design tab bucket; null hides the deal (rejected / cancelled / expired). */
+  status: 'pending' | 'in_progress' | 'completed' | null;
+  /** Countdown data from the deal detail Badge. The list endpoint does not
+      carry it, so it is filled in from the detail call — see
+      loadDealDetails(). The badge text is computed in the frontend from
+      the remaining seconds so it follows the selected language; the
+      backend badge text is English-only. */
+  badgeRemainingSeconds: number | null;
   badgeColor: string | null;
-  /** Raw API status: the display category hides 'disputed', but the card needs it to link to the dispute page. */
+  inspectionEndsAt: string | null;
+  isDisputed: boolean;
+  completedAt: string | null;
+  /** Raw API status, used for card routing. */
   rawStatus: string;
   availableActions: string[];
-  pendingEdit: DealEdit | null;
   imageUrl: string | null;
   needShipping: boolean;
   shippingCompanyNameAr: string | null;
@@ -405,29 +410,21 @@ export interface DealItem {
                 <span>{{ lang.t('home_tab_completed') }}</span>
                 <span class="tab-count">{{ completedDealsCount() }}</span>
               </button>
-              <button
-                class="tab-item"
-                [class.active]="selectedTab() === 'declined'"
-                (click)="selectedTab.set('declined')"
-              >
-                <span>{{ lang.t('home_tab_declined') }}</span>
-                <span class="tab-count">{{ declinedDealsCount() }}</span>
-              </button>
             </div>
 
             <!-- Real Deals List -->
             <div class="deals-list">
               @for (deal of currentTabDeals(); track deal.id) {
                 <div class="deal-card">
-                  <div class="deal-card-header" [routerLink]="['/deals', deal.id]" style="cursor: pointer;">
+                  <div class="deal-card-header" [routerLink]="dealRoute(deal)" style="cursor: pointer;">
                     <div class="client-avatar">
                       {{ deal.counterParty.charAt(0) || '👤' }}
                     </div>
                     <div class="client-info">
                       <strong class="client-name">{{ deal.counterParty }}</strong>
-                      <span class="deal-code" [routerLink]="['/deals', deal.id]" style="cursor: pointer;">{{ lang.t('home_deal_code') }} #{{ deal.code }}</span>
-                      @if (deal.role === 'مشتري' && deal.counterpartyId) {
-                        <a class="deal-store-link" [routerLink]="['/store', deal.counterpartyId]">{{ lang.t('store_view_store') }}</a>
+                      <span class="deal-code">{{ lang.t('home_deal_code') }} #{{ deal.code }}</span>
+                      @if (deal.role === 'buyer' && deal.counterpartyId) {
+                        <a class="deal-store-link" [routerLink]="['/store', deal.counterpartyId]" (click)="$event.stopPropagation()">{{ lang.t('store_view_store') }}</a>
                       }
                     </div>
                     <div class="deal-price-badge">
@@ -436,28 +433,19 @@ export interface DealItem {
                     </div>
                   </div>
 
-                  <div class="deal-card-body" [routerLink]="['/deals', deal.id]" style="cursor: pointer;">
+                  <div class="deal-card-body" [routerLink]="dealRoute(deal)" style="cursor: pointer;">
                     @if (deal.imageUrl) {
                       <img class="deal-image" [src]="deal.imageUrl" [alt]="deal.title" />
                     }
-                    <a class="deal-title" [routerLink]="['/deals', deal.id]">{{ deal.title }}</a>
+                    <a class="deal-title" [routerLink]="dealRoute(deal)">{{ deal.title }}</a>
                     @if (deal.description) {
                       <p class="deal-desc">{{ deal.description }}</p>
                     }
                     <div class="deal-date-row">
                       <span class="date-tag">📅 {{ deal.date }}</span>
-                      @if (deal.badgeText) {
-                        <span class="countdown-chip">⏳ {{ deal.badgeText }}</span>
+                      @if (badgeText(deal); as badge) {
+                        <span class="countdown-chip" [class]="'countdown-chip badge-' + badgeColorClass(deal)">⏳ {{ badge }}</span>
                       }
-                      <span
-                        class="status-tag"
-                        [class.pending-tag]="deal.status === 'pending'"
-                        [class.progress-tag]="deal.status === 'in_progress'"
-                        [class.success-tag]="deal.status === 'completed'"
-                        [class.declined-tag]="deal.status === 'declined'"
-                      >
-                        {{ deal.statusText }}
-                      </span>
                     </div>
                     @if (deal.needShipping) {
                       <div class="deal-shipping-info">
@@ -469,13 +457,6 @@ export interface DealItem {
                         }
                       </div>
                     }
-                  </div>
-
-                  <!-- Direct button to View Deal Details -->
-                  <div class="deal-actions-row">
-                    <a [routerLink]="['/deals', deal.id]" class="btn btn-outline-coral btn-view-deal" style="text-decoration: none; text-align: center; font-weight: 800; width: 100%;">
-                      {{ lang.t('deal_detail_title') }} ‹
-                    </a>
                   </div>
 
                   @if (deal.availableActions.includes('accept') || deal.availableActions.includes('reject')) {
@@ -500,42 +481,10 @@ export interface DealItem {
                       }
                     </div>
                   }
-                  @if (deal.availableActions.includes('fund')) {
-                    <div class="deal-actions-row">
-                      @if (fakePaymentDealId() === deal.id) {
-                        <button
-                          (click)="completeFakePayment(deal.id)"
-                          class="btn btn-black btn-deal-accept"
-                          [disabled]="isProcessingDeal() === deal.id"
-                        >
-                          {{ lang.t(isProcessingDeal() === deal.id ? 'home_deal_funding' : 'home_deal_fake_payment') }}
-                        </button>
-                        <p class="fake-payment-hint">{{ lang.t('home_deal_fake_payment_notice') }}</p>
-                      } @else {
-                        <button
-                          (click)="fundDeal(deal.id)"
-                          class="btn btn-black btn-deal-accept"
-                          [disabled]="isProcessingDeal() === deal.id"
-                        >
-                          {{ lang.t(isProcessingDeal() === deal.id ? 'home_deal_funding' : 'home_deal_fund') }}
-                        </button>
-                      }
-                    </div>
-                  }
-                  @if (deal.availableActions.includes('deliver')) {
-                    <div class="deal-actions-row">
-                      <button
-                        (click)="deliverDeal(deal.id)"
-                        class="btn btn-black btn-deal-accept"
-                        [disabled]="isProcessingDeal() === deal.id"
-                      >
-                        {{ lang.t(isProcessingDeal() === deal.id ? 'home_deal_delivering' : 'home_deal_deliver') }}
-                      </button>
-                    </div>
-                  }
                   @if (deal.availableActions.includes('release')) {
                     <div class="deal-actions-row">
                       <button
+                        type="button"
                         (click)="releaseDeal(deal.id)"
                         class="btn btn-black btn-deal-accept"
                         [disabled]="isProcessingDeal() === deal.id"
@@ -544,97 +493,10 @@ export interface DealItem {
                       </button>
                     </div>
                   }
-                  @if (deal.pendingEdit; as edit) {
-                    <div class="pending-edit-banner">
-                      <strong>{{ lang.t('home_deal_pending_edit') }}</strong>
-                      @if (edit.newAmount !== null) {
-                        <span>{{ edit.prevAmount.toLocaleString() }} → {{ edit.newAmount.toLocaleString() }} {{ lang.t('home_sar') }}</span>
-                      }
-                      @if (edit.newDurationValue !== null) {
-                        <span>{{ edit.prevDurationValue }} {{ edit.prevDurationUnit }} → {{ edit.newDurationValue }} {{ edit.newDurationUnit }}</span>
-                      }
-                      @if (edit.newDescription !== null) {
-                        <span>{{ edit.prevDescription }} → {{ edit.newDescription }}</span>
-                      }
-                    </div>
-                  }
-                  @if (deal.availableActions.includes('cancel')) {
-                    <div class="deal-actions-row">
-                      <button
-                        (click)="cancelDeal(deal.id)"
-                        class="btn btn-outline-coral btn-deal-decline"
-                        [disabled]="isProcessingDeal() === deal.id"
-                      >
-                        {{ lang.t('home_deal_cancel') }}
-                      </button>
-                    </div>
-                  }
-                  @if (deal.availableActions.includes('propose_edit')) {
-                    <div class="deal-actions-row">
-                      <button
-                        (click)="openEditPanel(deal.id)"
-                        class="btn btn-outline-coral btn-deal-decline"
-                        [disabled]="isProcessingDeal() === deal.id"
-                      >
-                        {{ lang.t('home_deal_propose_edit') }}
-                      </button>
-                    </div>
-                  }
-                  @if (deal.availableActions.includes('approve_edit') || deal.availableActions.includes('reject_edit') || deal.availableActions.includes('cancel_edit')) {
-                    <div class="deal-actions-row">
-                      @if (deal.availableActions.includes('approve_edit')) {
-                        <button
-                          (click)="respondToEdit(deal.id, 'approve')"
-                          class="btn btn-black btn-deal-accept"
-                          [disabled]="isProcessingDeal() === deal.id"
-                        >
-                          {{ lang.t('home_deal_approve_edit') }}
-                        </button>
-                      }
-                      @if (deal.availableActions.includes('reject_edit')) {
-                        <button
-                          (click)="respondToEdit(deal.id, 'reject')"
-                          class="btn btn-outline-coral btn-deal-decline"
-                          [disabled]="isProcessingDeal() === deal.id"
-                        >
-                          {{ lang.t('home_deal_reject_edit') }}
-                        </button>
-                      }
-                      @if (deal.availableActions.includes('cancel_edit')) {
-                        <button
-                          (click)="respondToEdit(deal.id, 'cancel')"
-                          class="btn btn-outline-coral btn-deal-decline"
-                          [disabled]="isProcessingDeal() === deal.id"
-                        >
-                          {{ lang.t('home_deal_cancel_edit') }}
-                        </button>
-                      }
-                    </div>
-                  }
-                  @if (deal.availableActions.includes('dispute')) {
-                    <div class="deal-actions-row">
-                      <a
-                        [routerLink]="['/deals', deal.id, 'dispute', 'open']"
-                        class="btn btn-outline-coral btn-deal-decline"
-                      >
-                        {{ lang.t('home_deal_dispute') }}
-                      </a>
-                    </div>
-                  }
-                  @if (deal.rawStatus === 'disputed') {
-                    <div class="deal-actions-row">
-                      <a
-                        class="btn btn-black btn-deal-accept"
-                        [routerLink]="['/deals', deal.id, 'dispute']"
-                      >
-                        {{ lang.t('home_deal_view_dispute') }}
-                      </a>
-                    </div>
-                  }
                   @if (deal.status === 'completed') {
                     <div class="deal-actions-row">
                       <a
-                        routerLink="/support/contact"
+                        [routerLink]="contactSupportRoute(deal)"
                         class="btn btn-outline-coral btn-deal-decline"
                         style="text-decoration: none; text-align: center; width: 100%; display: flex; align-items: center; justify-content: center;"
                       >
@@ -703,32 +565,6 @@ export interface DealItem {
                           </div>
                         </form>
                       }
-                    </div>
-                  }
-                  @if (activeEditDealId() === deal.id) {
-                    <div class="deal-inline-panel">
-                      <form [formGroup]="editForm" (ngSubmit)="submitEdit(deal.id)">
-                        <p class="fake-payment-hint">{{ lang.t('home_deal_edit_hint') }}</p>
-                        <label>{{ lang.t('home_deal_edit_amount') }}</label>
-                        <input type="number" formControlName="amount" class="modal-input" min="0.01" max="10000000" step="0.01" />
-                        <label>{{ lang.t('home_deal_edit_duration') }}</label>
-                        <div class="duration-control" dir="ltr">
-                          <input type="number" formControlName="durationValue" class="modal-input" min="1" max="365" step="1" />
-                          <select formControlName="durationUnit" class="modal-input">
-                            <option value="hour">{{ lang.t('deal_duration_hours') }}</option>
-                            <option value="day">{{ lang.t('deal_duration_days') }}</option>
-                          </select>
-                        </div>
-                        <label>{{ lang.t('home_deal_edit_description') }}</label>
-                        <textarea formControlName="description" class="modal-input" rows="3" maxlength="200"></textarea>
-                        @if (editPanelError()) {
-                          <p class="error-text" role="alert">{{ lang.t(editPanelError()!) }}</p>
-                        }
-                        <div class="deal-actions-row">
-                          <button type="submit" class="btn btn-black btn-deal-accept" [disabled]="isProcessingDeal() === deal.id">{{ lang.t('home_deal_propose_edit') }}</button>
-                          <button type="button" class="btn btn-outline-coral btn-deal-decline" (click)="closePanels()">{{ lang.t('profile_cancel') }}</button>
-                        </div>
-                      </form>
                     </div>
                   }
                 </div>
@@ -1349,23 +1185,27 @@ export interface DealItem {
 
     .deals-tabs {
       display: flex;
-      gap: 0.5rem;
+      gap: 0.25rem;
       border-bottom: 2px solid #e5e7eb;
       margin-bottom: 1rem;
 
       .tab-item {
+        flex: 1;
+        min-width: 0;
         background: none;
         border: none;
         border-bottom: 3px solid transparent;
         margin-bottom: -2px;
-        padding: 0.6rem 0.5rem;
-        font-size: 0.9rem;
+        padding: 0.6rem 0.25rem;
+        font-size: clamp(0.78rem, 3.4vw, 0.9rem);
         font-weight: 700;
         color: #6b7280;
         cursor: pointer;
         display: flex;
         align-items: center;
+        justify-content: center;
         gap: 0.35rem;
+        white-space: nowrap;
         transition: all 0.2s;
 
         .tab-count {
@@ -1427,6 +1267,26 @@ export interface DealItem {
       border-radius: 999px;
       font-weight: 800;
       white-space: nowrap;
+
+      &.badge-green {
+        background: #dcfce7;
+        color: #166534;
+      }
+
+      &.badge-yellow {
+        background: #fef3c7;
+        color: #92400e;
+      }
+
+      &.badge-red {
+        background: #fee2e2;
+        color: #b91c1c;
+      }
+
+      &.badge-grey {
+        background: #f3f4f6;
+        color: #6b7280;
+      }
     }
 
     .deal-accept-row .btn-deal-accept,
@@ -1534,12 +1394,14 @@ export interface DealItem {
 
       .client-info {
         flex: 1;
+        min-width: 0;
         display: flex;
         flex-direction: column;
 
         .client-name {
           font-size: 0.95rem;
           color: #111827;
+          overflow-wrap: anywhere;
         }
 
         .deal-code {
@@ -1549,6 +1411,9 @@ export interface DealItem {
       }
 
       .deal-price-badge {
+        flex-shrink: 0;
+        white-space: nowrap;
+
         .deal-amount {
           font-size: 1.25rem;
           font-weight: 800;
@@ -1579,12 +1444,14 @@ export interface DealItem {
         line-height: 1.4;
         text-decoration: none;
         display: block;
+        overflow-wrap: anywhere;
       }
 
       .deal-desc {
         font-size: 0.8rem;
         color: #6b7280;
         margin-top: 0.25rem;
+        overflow-wrap: anywhere;
       }
 
       .deal-date-row {
@@ -1599,45 +1466,7 @@ export interface DealItem {
         .date-tag {
           color: #9ca3af;
         }
-
-        .status-tag {
-          padding: 2px 8px;
-          border-radius: 6px;
-          font-weight: 700;
-        }
-
-        .pending-tag {
-          background: #fff7ed;
-          color: #c2410c;
-        }
-
-        .progress-tag {
-          background: #eff6ff;
-          color: #1d4ed8;
-        }
-
-        .success-tag {
-          background: #ecfdf5;
-          color: #059669;
-        }
-
-        .declined-tag {
-          background: #fef2f2;
-          color: #b91c1c;
-        }
       }
-    }
-
-    .pending-edit-banner {
-      display: flex;
-      flex-direction: column;
-      gap: 0.2rem;
-      background: #fff7ed;
-      border: 1px solid #fed7aa;
-      border-radius: 12px;
-      padding: 0.75rem 1rem;
-      font-size: 0.85rem;
-      color: #7c2d12;
     }
 
     .deal-inline-panel {
@@ -1666,11 +1495,6 @@ export interface DealItem {
         }
       }
 
-      .duration-control {
-        display: flex;
-        gap: 0.5rem;
-      }
-
       .error-text {
         color: #eb5757;
         font-size: 0.75rem;
@@ -1694,22 +1518,16 @@ export interface DealItem {
 
       .btn-deal-accept {
         flex: 1.5;
-        height: 44px;
+        min-width: 0;
+        min-height: 44px;
         font-size: 0.9rem;
       }
 
       .btn-deal-decline {
         flex: 1;
-        height: 44px;
+        min-width: 0;
+        min-height: 44px;
         font-size: 0.9rem;
-      }
-
-      .fake-payment-hint {
-        flex-basis: 100%;
-        margin: 0;
-        color: #64748b;
-        font-size: 0.8rem;
-        line-height: 1.45;
       }
     }
 
@@ -2029,7 +1847,7 @@ export interface DealItem {
 
   `]
 })
-export class HomeComponent {
+export class HomeComponent implements OnDestroy {
   readonly authService = inject(AuthService);
   private readonly fb = inject(FormBuilder);
   private readonly router = inject(Router);
@@ -2038,25 +1856,17 @@ export class HomeComponent {
   private readonly notificationsApi = inject(NotificationsService);
   readonly lang = inject(LanguageService);
 
-  readonly selectedTab = signal<'new' | 'in_progress' | 'completed' | 'declined'>('new');
+  readonly selectedTab = signal<'new' | 'in_progress' | 'completed'>('new');
   readonly activeNav = signal<'home' | 'deals'>('home');
   readonly unreadNotifications = signal(false);
   readonly isLoadingDeals = signal(false);
   readonly isSubmittingWithdrawal = signal(false);
   readonly dealLoadError = signal(false);
-  readonly isAcceptingDeal = signal<string | null>(null);
   readonly isProcessingDeal = signal<string | null>(null);
-  readonly acceptAddressDealId = signal<string | null>(null);
-  readonly acceptAddresses = signal<UserAddress[]>([]);
-  readonly selectedAcceptAddressId = signal<number | null>(null);
-  readonly isLoadingAcceptAddresses = signal(false);
-  readonly fakePaymentDealId = signal<string | null>(null);
   readonly dealActionError = signal<string | null>(null);
   readonly activeRejectDealId = signal<string | null>(null);
   readonly activeRateDealId = signal<string | null>(null);
-  readonly activeEditDealId = signal<string | null>(null);
   readonly rejectReasons = signal<LookupItem[]>([]);
-  readonly editPanelError = signal<string | null>(null);
   /** One-line confirmation after a funding redirect lands back on home (?funded=1). */
   readonly showFundedBanner = signal(false);
   /** Deal id from ?rejectId=… (deep link from deal detail): the reject panel
@@ -2069,6 +1879,13 @@ export class HomeComponent {
   /** True when the deals tab came from the URL (?tab=deals&dealsTab=…), so the
       default-tab rule must not override it. */
   private hasExplicitDealsTab = false;
+  /** Minute tick so the inspection countdown stays current on screen. */
+  private readonly now = signal(Date.now());
+  private readonly countdownTimer = setInterval(() => this.now.set(Date.now()), 60_000);
+
+  ngOnDestroy(): void {
+    clearInterval(this.countdownTimer);
+  }
 
   /** Reject reasons with the design's duplicate removed (same name twice —
       keep the first id). */
@@ -2090,13 +1907,6 @@ export class HomeComponent {
   readonly rateForm = this.fb.group({
     stars: [5 as number, [Validators.required, Validators.min(1), Validators.max(5)]],
     comment: ['', Validators.maxLength(300)],
-  });
-
-  readonly editForm = this.fb.group({
-    amount: [null as number | null, [Validators.min(0.01), Validators.max(10_000_000)]],
-    durationValue: [null as number | null, [Validators.min(1), Validators.max(365)]],
-    durationUnit: ['day' as 'hour' | 'day'],
-    description: ['', Validators.maxLength(200)],
   });
 
   readonly deals = signal<DealItem[]>([]);
@@ -2122,9 +1932,14 @@ export class HomeComponent {
         // Optional sub-tab for the deals list (e.g. ?tab=deals&dealsTab=completed
         // after releasing from the deal detail page, so the released deal is visible).
         const dealsTab = params.get('dealsTab');
-        if (dealsTab === 'new' || dealsTab === 'in_progress' || dealsTab === 'completed' || dealsTab === 'declined') {
+        if (dealsTab === 'new' || dealsTab === 'in_progress' || dealsTab === 'completed') {
           this.hasExplicitDealsTab = true;
           this.selectedTab.set(dealsTab);
+        } else if (dealsTab === 'declined') {
+          // The declined tab no longer exists (design has three tabs):
+          // old links land safely on New Requests.
+          this.hasExplicitDealsTab = true;
+          this.selectedTab.set('new');
         }
         this.onNavDeals();
       } else if (tab === 'home') {
@@ -2348,7 +2163,6 @@ export class HomeComponent {
           this.selectedTab.set('in_progress');
         }
         this.loadDealDetails();
-        this.loadPendingEdits();
         this.tryOpenRejectFromQuery();
         this.tryOpenRateFromQuery();
       },
@@ -2361,8 +2175,7 @@ export class HomeComponent {
 
   private loadDealDetails(): void {
     // The list endpoint carries neither the description nor the Badge
-    // countdown, so fetch the detail for each deal and patch them in —
-    // the same per-deal pattern loadPendingEdits() already uses.
+    // countdown, so fetch the detail for each deal and patch them in.
     for (const deal of this.deals()) {
       this.dealsApi.getDealDetail(Number(deal.id)).subscribe({
         next: (response) => {
@@ -2371,7 +2184,15 @@ export class HomeComponent {
           this.deals.update((current) =>
             current.map((d) =>
               d.id === deal.id
-                ? { ...d, description: detail.description ?? '', badgeText: detail.badge?.text ?? null, badgeColor: detail.badge?.color ?? null }
+                ? {
+                    ...d,
+                    description: detail.description ?? '',
+                    badgeRemainingSeconds: detail.badge?.remainingSeconds ?? null,
+                    badgeColor: detail.badge?.color ?? null,
+                    inspectionEndsAt: detail.inspectionEndsAt ?? null,
+                    isDisputed: detail.isDisputed ?? false,
+                    completedAt: detail.completedAt ?? null,
+                  }
                 : d,
             ),
           );
@@ -2409,30 +2230,13 @@ export class HomeComponent {
     return this.rejectForm.controls.note.value?.length ?? 0;
   }
 
-  private loadPendingEdits(): void {
-    // The list endpoint does not carry pendingEdit, so fetch the detail only
-    // for deals that actually have an edit action — the rest need no extra call.
-    for (const deal of this.deals()) {
-      if (!deal.availableActions.some((a) => ['approve_edit', 'reject_edit', 'cancel_edit'].includes(a))) continue;
-      this.dealsApi.getDealDetail(Number(deal.id)).subscribe({
-        next: (response) => {
-          if (!response.success || !response.data?.pendingEdit) return;
-          const edit = response.data.pendingEdit;
-          this.deals.update((current) => current.map((d) => (d.id === deal.id ? { ...d, pendingEdit: edit } : d)));
-        },
-        error: () => {},
-      });
-    }
-  }
-
   private toDealItem(deal: DealSummary): DealItem {
-    const displayStatus = this.displayStatus(deal.status);
     return {
       id: String(deal.id),
       code: String(deal.number),
       counterParty: deal.counterpartyName || deal.counterpartyCode,
       counterpartyId: deal.counterpartyId !== null && deal.counterpartyId !== undefined ? String(deal.counterpartyId) : null,
-      role: deal.role === 'seller' ? 'بائع' : 'مشتري',
+      role: deal.role,
       title: deal.title,
       // The list DTO has no description — loadDealDetails() fills it in
       // from the deal detail; '' until that call returns.
@@ -2440,12 +2244,13 @@ export class HomeComponent {
       amount: Number(deal.amount),
       date: new Date(deal.createdAt).toLocaleDateString(this.lang.isAr() ? 'ar-SA' : 'en-US'),
       status: this.displayCategory(deal.status),
-      statusText: this.lang.t(`home_deal_status_${displayStatus}`),
-      badgeText: null,
+      badgeRemainingSeconds: null,
       badgeColor: null,
+      inspectionEndsAt: null,
+      isDisputed: false,
+      completedAt: null,
       rawStatus: deal.status,
       availableActions: deal.availableActions ?? [],
-      pendingEdit: null,
       imageUrl: deal.imageUrl ?? null,
       needShipping: deal.needShipping ?? false,
       shippingCompanyNameAr: deal.shippingCompanyNameAr ?? null,
@@ -2454,19 +2259,87 @@ export class HomeComponent {
     };
   }
 
+  /**
+   * Design tabs only: New Requests / In Progress / Completed. Rejected,
+   * cancelled and expired deals belong to no tab and simply do not appear.
+   */
   private displayCategory(status: string): DealItem['status'] {
     if (status === 'pending_acceptance' || status === 'awaiting_funding') return 'pending';
     if (['funded', 'in_delivery', 'inspection', 'disputed', 'refund_pending'].includes(status)) return 'in_progress';
     if (status === 'released' || status === 'refunded') return 'completed';
-    return 'declined';
+    return null;
   }
 
-  private displayStatus(status: string): string {
-    const known = [
-      'pending_acceptance', 'awaiting_funding', 'funded', 'in_delivery', 'inspection',
-      'disputed', 'released', 'rejected', 'cancelled', 'expired', 'refund_pending', 'refunded',
-    ];
-    return known.includes(status) ? status : 'unknown';
+  /**
+   * Card click routing: a buyer who still has to accept or pay lands on the
+   * accept screen (address + payment in one step — including an
+   * awaiting-funding deal, so it is never stuck without a fund button);
+   * every other deal opens its detail page.
+   */
+  protected dealRoute(deal: DealItem): (string | number)[] {
+    if (deal.role === 'buyer' && (deal.rawStatus === 'pending_acceptance' || deal.rawStatus === 'awaiting_funding')) {
+      return ['/deals', deal.id, 'accept'];
+    }
+    return ['/deals', deal.id];
+  }
+
+  /**
+   * Completed-card «تواصل مع الدعم»: the messages thread when a dispute is
+   * open, the dispute form while the buyer is still inside the window,
+   * otherwise the normal support form.
+   */
+  protected contactSupportRoute(deal: DealItem): (string | number)[] {
+    if (deal.isDisputed) return ['/deals', deal.id, 'dispute'];
+    if (deal.role === 'buyer' && deal.availableActions.includes('dispute')) {
+      return ['/deals', deal.id, 'dispute', 'open'];
+    }
+    return ['/support/contact'];
+  }
+
+  /** Seconds left on the deal clock, or null when it has no countdown. */
+  private badgeSecondsLeft(deal: DealItem): number | null {
+    if (deal.isDisputed) return null;
+    if (deal.rawStatus === 'inspection' && deal.inspectionEndsAt) {
+      const ends = Date.parse(deal.inspectionEndsAt);
+      if (!Number.isNaN(ends)) return Math.ceil((ends - this.now()) / 1000);
+    }
+    return deal.badgeRemainingSeconds;
+  }
+
+  /**
+   * Countdown badge text in the selected language (design: «متبقي 3 أيام»).
+   * Computed here from the remaining seconds because the backend badge
+   * text is English-only.
+   */
+  protected badgeText(deal: DealItem): string | null {
+    const left = this.badgeSecondsLeft(deal);
+    if (left === null) return null;
+    if (left <= 0) return this.lang.t('home_badge_expired');
+    if (left >= 86_400) {
+      const days = Math.floor(left / 86_400);
+      if (days === 1) return this.lang.t('home_badge_one_day');
+      if (days === 2) return this.lang.t('home_badge_two_days');
+      return this.lang.t(days <= 10 ? 'home_badge_days' : 'home_badge_days_many').replace('{count}', String(days));
+    }
+    if (left >= 3_600) {
+      const hours = Math.ceil(left / 3_600);
+      if (hours === 1) return this.lang.t('home_badge_one_hour');
+      if (hours === 2) return this.lang.t('home_badge_two_hours');
+      return this.lang.t(hours <= 10 ? 'home_badge_hours' : 'home_badge_hours_many').replace('{count}', String(hours));
+    }
+    const minutes = Math.ceil(left / 60);
+    if (minutes === 1) return this.lang.t('home_badge_one_minute');
+    if (minutes === 2) return this.lang.t('home_badge_two_minutes');
+    return this.lang.t(minutes <= 10 ? 'home_badge_minutes' : 'home_badge_minutes_many').replace('{count}', String(minutes));
+  }
+
+  /** Badge color by time left, matching the design chips. */
+  protected badgeColorClass(deal: DealItem): string {
+    const left = this.badgeSecondsLeft(deal);
+    if (left === null || left <= 0) return 'grey';
+    if (left > 3 * 86_400) return 'green';
+    if (left > 6 * 3_600) return 'yellow';
+    return 'red';
   }
 
   readonly currentTabDeals = computed(() => {
@@ -2475,8 +2348,6 @@ export class HomeComponent {
       return this.deals().filter((d) => d.status === 'pending');
     } else if (tab === 'in_progress') {
       return this.deals().filter((d) => d.status === 'in_progress');
-    } else if (tab === 'declined') {
-      return this.deals().filter((d) => d.status === 'declined');
     } else {
       return this.deals().filter((d) => d.status === 'completed');
     }
@@ -2485,7 +2356,6 @@ export class HomeComponent {
   readonly newDealsCount = computed(() => this.deals().filter((d) => d.status === 'pending').length);
   readonly inProgressDealsCount = computed(() => this.deals().filter((d) => d.status === 'in_progress').length);
   readonly completedDealsCount = computed(() => this.deals().filter((d) => d.status === 'completed').length);
-  readonly declinedDealsCount = computed(() => this.deals().filter((d) => d.status === 'declined').length);
 
   onOpenNewDeal(): void {
     if (!this.authService.isAuthenticated()) {
@@ -2501,146 +2371,12 @@ export class HomeComponent {
     void this.router.navigate(['/deals', deal.id, 'accept']);
   }
 
-  confirmAcceptDeal(id: string): void {
-    this.submitAccept(id);
-  }
-
-  cancelAcceptAddress(): void {
-    this.acceptAddressDealId.set(null);
-    this.selectedAcceptAddressId.set(null);
-  }
-
-  private preselectAcceptAddress(): void {
-    const fallback = this.acceptAddresses().find((a) => a.isDefault) ?? this.acceptAddresses()[0];
-    if (fallback) this.selectedAcceptAddressId.set(fallback.id);
-  }
-
-  addressLabel(address: UserAddress): string {
-    const tag = address.label?.trim();
-    const location = [address.city, address.district].filter(Boolean).join('، ');
-    return [tag, location || address.fullText].filter(Boolean).join(' — ');
-  }
-
-  private submitAccept(id: string): void {
-    if (this.isProcessingDeal()) return;
-    this.isAcceptingDeal.set(id);
-    this.isProcessingDeal.set(id);
-    this.dealActionError.set(null);
-    this.dealsApi.acceptDeal(Number(id)).subscribe({
-      next: (response) => {
-        this.isAcceptingDeal.set(null);
-        this.isProcessingDeal.set(null);
-        this.acceptAddressDealId.set(null);
-        this.selectedAcceptAddressId.set(null);
-        if (!response.success) {
-          this.dealActionError.set('home_deal_action_error');
-          return;
-        }
-        this.loadDeals();
-      },
-      error: () => {
-        this.isAcceptingDeal.set(null);
-        this.isProcessingDeal.set(null);
-        this.dealActionError.set('home_deal_action_error');
-      },
-    });
-  }
-
-  fundDeal(id: string): void {
-    if (this.isProcessingDeal()) return;
-    this.isProcessingDeal.set(id);
-    this.dealActionError.set(null);
-    this.dealsApi.fundDeal(Number(id)).subscribe({
-      next: (response) => {
-        this.isProcessingDeal.set(null);
-        if (!response.success || !response.data) {
-          this.dealActionError.set('home_deal_action_error');
-          return;
-        }
-        if (response.data.provider?.toLowerCase() === 'fake') {
-          this.fakePaymentDealId.set(id);
-          return;
-        }
-        globalThis.location.assign(response.data.redirectUrl);
-      },
-      error: () => {
-        this.isProcessingDeal.set(null);
-        this.dealActionError.set('home_deal_action_error');
-      },
-    });
-  }
-
-  completeFakePayment(id: string): void {
-    if (this.isProcessingDeal()) return;
-    this.isProcessingDeal.set(id);
-    this.dealActionError.set(null);
-    this.dealsApi.completeFakePayment(Number(id)).subscribe({
-      next: (response) => {
-        this.isProcessingDeal.set(null);
-        if (!response.success) {
-          this.dealActionError.set('home_deal_action_error');
-          return;
-        }
-        this.fakePaymentDealId.set(null);
-        this.selectedTab.set('in_progress');
-        this.loadDeals();
-      },
-      error: () => {
-        this.isProcessingDeal.set(null);
-        this.dealActionError.set('home_deal_action_error');
-      },
-    });
-  }
-
-  deliverDeal(id: string): void {
-    if (this.isProcessingDeal()) return;
-    this.isProcessingDeal.set(id);
-    this.dealActionError.set(null);
-    this.dealsApi.deliverDeal(Number(id)).subscribe({
-      next: (response) => {
-        this.isProcessingDeal.set(null);
-        if (!response.success) {
-          this.dealActionError.set('home_deal_action_error');
-          return;
-        }
-        this.loadDeals();
-      },
-      error: () => {
-        this.isProcessingDeal.set(null);
-        this.dealActionError.set('home_deal_action_error');
-      },
-    });
-  }
-
-  releaseDeal(id: string): void {
-    if (this.isProcessingDeal() || !globalThis.confirm(this.lang.t('home_deal_release_confirm'))) return;
-    this.isProcessingDeal.set(id);
-    this.dealActionError.set(null);
-    this.dealsApi.releaseEscrow(Number(id)).subscribe({
-      next: (response) => {
-        this.isProcessingDeal.set(null);
-        if (!response.success) {
-          this.dealActionError.set('home_deal_action_error');
-          return;
-        }
-        this.selectedTab.set('completed');
-        this.loadDeals();
-      },
-      error: () => {
-        this.isProcessingDeal.set(null);
-        this.dealActionError.set('home_deal_action_error');
-      },
-    });
-  }
-
   closePanels(): void {
     // A panel closed after a successful reject refreshes the list, so the
     // rejected deal leaves the new tab and the confirmation was seen first.
     const wasRejected = this.rejectDone();
     this.activeRejectDealId.set(null);
     this.activeRateDealId.set(null);
-    this.activeEditDealId.set(null);
-    this.editPanelError.set(null);
     this.rejectDone.set(false);
     if (wasRejected) this.loadDeals();
   }
@@ -2685,112 +2421,24 @@ export class HomeComponent {
     });
   }
 
-  cancelDeal(id: string): void {
-    if (this.isProcessingDeal() || !globalThis.confirm(this.lang.t('home_deal_cancel_confirm'))) return;
+  releaseDeal(id: string): void {
+    if (this.isProcessingDeal() || !globalThis.confirm(this.lang.t('home_deal_release_confirm'))) return;
     this.isProcessingDeal.set(id);
     this.dealActionError.set(null);
-    this.dealsApi.cancelDeal(Number(id)).subscribe({
+    this.dealsApi.releaseEscrow(Number(id)).subscribe({
       next: (response) => {
         this.isProcessingDeal.set(null);
         if (!response.success) {
           this.dealActionError.set('home_deal_action_error');
           return;
         }
+        this.selectedTab.set('completed');
         this.loadDeals();
       },
       error: () => {
         this.isProcessingDeal.set(null);
         this.dealActionError.set('home_deal_action_error');
       },
-    });
-  }
-
-  openEditPanel(id: string): void {
-    this.closePanels();
-    this.editForm.reset({ amount: null, durationValue: null, durationUnit: 'day', description: '' });
-    this.activeEditDealId.set(id);
-  }
-
-  submitEdit(id: string): void {
-    if (this.isProcessingDeal()) return;
-    const value = this.editForm.getRawValue();
-    const hasChange =
-      value.amount !== null ||
-      value.durationValue !== null ||
-      (value.description?.trim() ?? '') !== '';
-    if (!hasChange || this.editForm.invalid) {
-      this.editPanelError.set('home_deal_edit_required');
-      this.editForm.markAllAsTouched();
-      return;
-    }
-    this.isProcessingDeal.set(id);
-    this.dealActionError.set(null);
-    this.editPanelError.set(null);
-    this.dealsApi
-      .proposeEdit(Number(id), {
-        amount: value.amount,
-        durationValue: value.durationValue,
-        durationUnit: value.durationValue !== null ? value.durationUnit : null,
-        description: value.description?.trim() || null,
-      })
-      .subscribe({
-        next: (response) => {
-          this.isProcessingDeal.set(null);
-          if (!response.success) {
-            this.dealActionError.set('home_deal_action_error');
-            return;
-          }
-          this.closePanels();
-          this.loadDeals();
-        },
-        error: () => {
-          this.isProcessingDeal.set(null);
-          this.dealActionError.set('home_deal_action_error');
-        },
-      });
-  }
-
-  respondToEdit(id: string, action: 'approve' | 'reject' | 'cancel'): void {
-    if (this.isProcessingDeal()) return;
-    const deal = this.deals().find((d) => d.id === id);
-    const run = (editId: number): void => {
-      this.isProcessingDeal.set(id);
-      this.dealActionError.set(null);
-      const call =
-        action === 'approve'
-          ? this.dealsApi.approveEdit(Number(id), editId)
-          : action === 'reject'
-            ? this.dealsApi.rejectEdit(Number(id), editId)
-            : this.dealsApi.cancelEdit(Number(id), editId);
-      call.subscribe({
-        next: (response) => {
-          this.isProcessingDeal.set(null);
-          if (!response.success) {
-            this.dealActionError.set('home_deal_action_error');
-            return;
-          }
-          this.loadDeals();
-        },
-        error: () => {
-          this.isProcessingDeal.set(null);
-          this.dealActionError.set('home_deal_action_error');
-        },
-      });
-    };
-    if (deal?.pendingEdit) {
-      run(deal.pendingEdit.id);
-      return;
-    }
-    // Edit id was not loaded yet (e.g. list was refreshed): fetch the detail first.
-    this.dealsApi.getDealDetail(Number(id)).subscribe({
-      next: (response) => {
-        if (!response.success || !response.data?.pendingEdit) {
-          this.dealActionError.set('home_deal_action_error');
-          return;
-        }
-        run(response.data.pendingEdit.id);
-      },
-      error: () => this.dealActionError.set('home_deal_action_error'),
     });
   }
 

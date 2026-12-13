@@ -623,20 +623,30 @@ export class DealsService {
     return this.http.get<ApiResponse<LookupItem[]>>(`${this.baseUrl}/lookups/${type}`);
   }
 
-  fundDeal(id: number): Observable<ApiResponse<FundSession>> {
-    return this.http.post<ApiResponse<FundSession>>(`${this.baseUrl}/deals/${id}/fund`, null, {
-      headers: { 'X-Idempotency-Key': this.createIdempotencyKey() },
-    });
+  /**
+   * Start gateway funding. For a pending deal this is also the acceptance
+   * call: the selected delivery address travels with the payment, so the
+   * buyer does not make a separate accept call first.
+   */
+  fundDeal(id: number, shippingAddressId?: number | null): Observable<ApiResponse<FundSession>> {
+    return this.http.post<ApiResponse<FundSession>>(
+      `${this.baseUrl}/deals/${id}/fund`,
+      shippingAddressId ? { shippingAddressId } : null,
+      { headers: { 'X-Idempotency-Key': this.createIdempotencyKey() } },
+    );
   }
 
   /**
    * Fund a deal from the buyer's own wallet balance (the container, not a
-   * bank account). The buyer must already have accepted the deal.
+   * bank account). For a pending deal this is also the acceptance call, and
+   * the selected delivery address travels with the payment.
    */
-  fundFromWallet(id: number): Observable<ApiResponse<WalletFund>> {
-    return this.http.post<ApiResponse<WalletFund>>(`${this.baseUrl}/deals/${id}/fund-from-wallet`, null, {
-      headers: { 'X-Idempotency-Key': this.createIdempotencyKey() },
-    });
+  fundFromWallet(id: number, shippingAddressId?: number | null): Observable<ApiResponse<WalletFund>> {
+    return this.http.post<ApiResponse<WalletFund>>(
+      `${this.baseUrl}/deals/${id}/fund-from-wallet`,
+      shippingAddressId ? { shippingAddressId } : null,
+      { headers: { 'X-Idempotency-Key': this.createIdempotencyKey() } },
+    );
   }
 
   completeFakePayment(id: number): Observable<ApiResponse<unknown>> {

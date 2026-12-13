@@ -132,7 +132,12 @@ import { AddressFormComponent } from '../../core/components/address-form/address
               </div>
             </div>
 
-            <button type="button" class="btn-change-address" (click)="toggleAddressSelector()">
+            <button
+              type="button"
+              class="btn-change-address"
+              (click)="toggleAddressSelector()"
+              [disabled]="!addressesLoaded() || isProcessing() || walletChecking() || addressFrozen()"
+            >
               {{ lang.t('accept_deal_change') }}
             </button>
 
@@ -140,7 +145,6 @@ import { AddressFormComponent } from '../../core/components/address-form/address
               <div class="address-picker-dropdown">
                 <div class="picker-header">
                   <span>{{ lang.t('accept_deal_select_address') }}</span>
-                  <a routerLink="/addresses" class="manage-addr-link">{{ lang.t('accept_deal_manage_addresses') }}</a>
                 </div>
                 @for (addr of addresses(); track addr.id) {
                   <button type="button" class="addr-select-item" [class.selected]="addr.id === selectedAddressId()" (click)="selectAddress(addr)">
@@ -158,8 +162,8 @@ import { AddressFormComponent } from '../../core/components/address-form/address
           </div>
         </section>
 
-        <!-- Add address inline (same form and fields as /addresses, but
-             without its own map — the live map on top is the picker). -->
+        <!-- Add-address form, reached through «تغيير» (or the map pin) —
+             it is never shown by default on the accept screen. -->
         @if (showAddAddress()) {
           <section class="add-address-card">
             <app-address-form
@@ -183,7 +187,7 @@ import { AddressFormComponent } from '../../core/components/address-form/address
               type="button"
               class="payment-option-card apple-pay-card"
               [class.active-payment]="selectedMethod() === 'apple_pay'"
-              [disabled]="isProcessing() || walletChecking()"
+              [disabled]="isProcessing() || walletChecking() || addressRequiredMissing()"
               (click)="onSelectMethod('apple_pay')"
             >
               <!-- Official Apple Pay SVG Mark -->
@@ -205,7 +209,7 @@ import { AddressFormComponent } from '../../core/components/address-form/address
                 type="button"
                 class="payment-option-card"
                 [class.active-payment]="selectedMethod() === 'mada'"
-                [disabled]="isProcessing() || walletChecking()"
+                [disabled]="isProcessing() || walletChecking() || addressRequiredMissing()"
                 (click)="onSelectMethod('mada')"
               >
                 <!-- Official Mada Logo SVG -->
@@ -224,7 +228,7 @@ import { AddressFormComponent } from '../../core/components/address-form/address
                 type="button"
                 class="payment-option-card wallet-option-card"
                 [class.active-payment]="selectedMethod() === 'wallet'"
-                [disabled]="isProcessing() || walletChecking()"
+                [disabled]="isProcessing() || walletChecking() || addressRequiredMissing()"
                 (click)="onSelectMethod('wallet')"
               >
                 <!-- Teal/Cyan Wallet SVG matching Figma Image 3 -->
@@ -239,25 +243,24 @@ import { AddressFormComponent } from '../../core/components/address-form/address
 
           <!-- Wallet balance check: while it runs, the page only says it is
                checking — the balance verdict comes from completeAcceptWith. -->
+          @if (addressRequiredMissing()) {
+            <p class="wallet-status" role="status">{{ lang.t('accept_deal_address_required') }}</p>
+          }
           @if (walletChecking()) {
             <p class="wallet-status" role="status">{{ lang.t('accept_deal_wallet_checking') }}</p>
           }
+          @if (isProcessing()) {
+            <p class="wallet-status" role="status">{{ lang.t('accept_deal_processing') }}</p>
+          }
         </section>
 
-        <!-- 3. Bottom Black Action Button: "أعتمد" -->
+        <!-- No confirm button: choosing a payment method above completes
+             acceptance and funding in the same step. -->
         <div class="bottom-action-container">
           <button
             type="button"
-            class="btn-figma-confirm"
-            [disabled]="isProcessing() || walletChecking()"
-            (click)="confirmAccept()"
-          >
-            {{ isProcessing() ? lang.t('accept_deal_processing') : lang.t('accept_deal_confirm') }}
-          </button>
-          <button
-            type="button"
             class="btn-reject-outline"
-            [disabled]="isProcessing()"
+            [disabled]="isProcessing() || walletChecking()"
             (click)="goToReject()"
           >
             {{ lang.t('deal_detail_reject') }}
@@ -416,6 +419,7 @@ import { AddressFormComponent } from '../../core/components/address-form/address
 
     .address-text-col {
       flex: 1;
+      min-width: 0;
     }
 
     .address-primary-text {
@@ -426,6 +430,7 @@ import { AddressFormComponent } from '../../core/components/address-form/address
       margin: 0;
       direction: ltr;
       text-align: start;
+      overflow-wrap: anywhere;
     }
 
     .pin-icon-wrapper {
@@ -470,11 +475,6 @@ import { AddressFormComponent } from '../../core/components/address-form/address
       font-size: 0.8rem;
       font-weight: 700;
       color: #6b7280;
-    }
-
-    .manage-addr-link {
-      color: #eb5757;
-      text-decoration: none;
     }
 
     .addr-select-item {
@@ -560,8 +560,13 @@ import { AddressFormComponent } from '../../core/components/address-form/address
         box-shadow: 0 0 0 2px rgba(235, 87, 87, 0.2);
       }
 
-      &:active {
+      &:active:not(:disabled) {
         transform: scale(0.99);
+      }
+
+      &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
       }
     }
 
@@ -571,11 +576,11 @@ import { AddressFormComponent } from '../../core/components/address-form/address
 
     .two-payment-row {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0.85rem;
     }
 
-    /* 3. Bottom Confirm Button */
+    /* Bottom reject action */
     .bottom-action-container {
       margin-top: 1rem;
       display: flex;
@@ -627,34 +632,6 @@ import { AddressFormComponent } from '../../core/components/address-form/address
 
       &:hover {
         transform: scale(1.08);
-      }
-    }
-
-    .btn-figma-confirm {
-      width: 100%;
-      height: 54px;
-      background: #000000;
-      color: #ffffff;
-      border: none;
-      border-radius: 14px;
-      font-size: 1.15rem;
-      font-weight: 850;
-      font-family: inherit;
-      cursor: pointer;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-      transition: background 0.2s, transform 0.15s ease;
-
-      &:hover:not(:disabled) {
-        background: #1f2937;
-      }
-
-      &:active:not(:disabled) {
-        transform: translateY(1px);
-      }
-
-      &:disabled {
-        opacity: 0.6;
-        cursor: not-allowed;
       }
     }
 
@@ -849,10 +826,11 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
   protected dealId = 0;
   protected readonly deal = signal<DealDetail | null>(null);
   protected readonly addresses = signal<UserAddress[]>([]);
+  protected readonly addressesLoaded = signal(false);
   protected readonly selectedAddressId = signal<number | null>(null);
   protected readonly showAddressList = signal(false);
   protected readonly showAddAddress = signal(false);
-  protected readonly selectedMethod = signal<'apple_pay' | 'mada' | 'wallet'>('apple_pay');
+  protected readonly selectedMethod = signal<'apple_pay' | 'mada' | 'wallet' | null>(null);
   protected readonly isProcessing = signal(false);
   protected readonly actionError = signal<string | null>(null);
   /** Wallet was picked and the balance is being checked right now. */
@@ -906,7 +884,29 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   protected toggleAddressSelector(): void {
+    if (!this.addressesLoaded() || this.isProcessing() || this.walletChecking() || this.addressFrozen()) return;
+    // Design flow: map + address + «تغيير». With no saved address, Change
+    // opens the address form directly; otherwise it opens the picker.
+    if (this.addresses().length === 0) {
+      this.openAddAddress();
+      return;
+    }
     this.showAddressList.update((v) => !v);
+  }
+
+  /**
+   * Once a deal is awaiting funding its delivery address is already frozen
+   * from acceptance, so this screen is the payment step only.
+   */
+  protected addressFrozen(): boolean {
+    return this.deal()?.status === 'awaiting_funding';
+  }
+
+  /** A shipping deal cannot be paid for until the buyer picks an address. */
+  protected addressRequiredMissing(): boolean {
+    // An awaiting-funding deal already carries its frozen address in the
+    // backend, so payment there never waits for a new selection.
+    return !!this.deal()?.needShipping && !this.addressFrozen() && this.selectedAddressId() === null;
   }
 
   protected selectAddress(addr: UserAddress): void {
@@ -958,6 +958,7 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
    * If the form is already open, the tap moves its pin instead.
    */
   protected onAcceptMapClick(e: L.LeafletMouseEvent): void {
+    if (this.addressFrozen()) return;
     if (this.addresses().length >= 10) {
       this.acceptMapStatus.set('addresses_limit');
       return;
@@ -971,6 +972,7 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** "My current location" on the top map: same flow as tapping the map. */
   protected locateOnAcceptMap(): void {
+    if (this.addressFrozen()) return;
     if (this.addresses().length >= 10) {
       this.acceptMapStatus.set('addresses_limit');
       return;
@@ -1179,6 +1181,7 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
         this.isLoadingDeal.set(false);
         if (res?.success && res.data) {
           this.deal.set(res.data);
+          this.syncSelectedAddressFromDeal();
           // The map card only renders once the deal is loaded, so the map
           // has to be created after the deal arrives (ngAfterViewInit runs
           // while the loading card is still showing).
@@ -1201,57 +1204,69 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
       next: (res) => {
         const list = res.data ?? [];
         this.addresses.set(list);
+        this.addressesLoaded.set(true);
         const def = list.find((a) => a.isDefault) ?? list[0];
         if (def) this.selectedAddressId.set(def.id);
+        this.syncSelectedAddressFromDeal();
         this.syncAcceptMap();
       },
-      error: () => {},
+      error: () => {
+        this.addressesLoaded.set(true);
+      },
     });
   }
 
   /**
-   * Picking a payment method completes the acceptance — there is no need
-   * to press "أعتمد" afterwards. Apple Pay / Mada accept at once; the
-   * wallet first checks its balance (see completeAcceptWith).
+   * An awaiting-funding deal already has its delivery address frozen from
+   * acceptance; show that exact address instead of today's default.
+   */
+  private syncSelectedAddressFromDeal(): void {
+    const frozenId = this.deal()?.shippingAddressId;
+    if (frozenId && this.addresses().some((a) => a.id === frozenId)) {
+      this.selectedAddressId.set(frozenId);
+    }
+  }
+
+  /**
+   * Picking a payment method completes the step — there is no confirm
+   * button afterwards. The funding call itself accepts a pending deal and
+   * carries the selected delivery address, so address + payment land in
+   * one call and the deal moves straight to inspection.
    */
   protected onSelectMethod(method: 'apple_pay' | 'mada' | 'wallet'): void {
     if (this.isProcessing() || this.walletChecking()) return;
+    if (!this.deal()) {
+      this.actionError.set('deal_detail_load_error');
+      return;
+    }
+    if (this.addressRequiredMissing()) {
+      this.actionError.set('accept_deal_address_required');
+      return;
+    }
     this.selectedMethod.set(method);
     this.completeAcceptWith(method);
   }
 
-  /**
-   * The "أعتمد" button stays as a fallback: it runs the same flow for the
-   * method that is currently selected (wallet included).
-   */
-  protected confirmAccept(): void {
+  private completeAcceptWith(method: 'apple_pay' | 'mada' | 'wallet'): void {
     if (this.isProcessing() || this.walletChecking()) return;
     const d = this.deal();
-    // No deal loaded (still loading, or the load failed): there is nothing
-    // to accept. The error card is the way back, not this button.
     if (!d) {
       this.actionError.set('deal_detail_load_error');
       return;
     }
-    this.completeAcceptWith(this.selectedMethod());
-  }
-
-  private completeAcceptWith(method: 'apple_pay' | 'mada' | 'wallet'): void {
-    if (this.isProcessing() || this.walletChecking()) return;
+    if (this.addressRequiredMissing()) {
+      this.actionError.set('accept_deal_address_required');
+      return;
+    }
     if (method !== 'wallet') {
-      this.doAccept();
+      this.fundWithGateway();
       return;
     }
     // Wallet: the deduction comes from the wallet container itself — never
     // from a bank account. Read the balance first: if it covers the deal,
-    // accept and fund from the wallet at once; if not, show the
-    // insufficient-balance message and stop — nothing is accepted and the
-    // buyer picks another payment method instead.
-    const d = this.deal();
-    if (!d) {
-      this.actionError.set('deal_detail_load_error');
-      return;
-    }
+    // fund from the wallet at once (that call also accepts the deal); if
+    // not, show the insufficient-balance message and stop — nothing is
+    // accepted and the buyer picks another payment method instead.
     this.walletChecking.set(true);
     this.actionError.set(null);
     this.dealsApi.getWallet().subscribe({
@@ -1266,7 +1281,7 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
           this.actionError.set('accept_deal_wallet_insufficient');
           return;
         }
-        this.doAcceptAndFundFromWallet();
+        this.fundFromWallet();
       },
       error: () => {
         this.walletChecking.set(false);
@@ -1275,50 +1290,39 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  /** The address sent with funding: only a shipping deal carries one. */
+  private fundingAddressId(): number | null {
+    return this.deal()?.needShipping ? this.selectedAddressId() : null;
+  }
+
   /**
-   * Wallet flow: accept the deal first (PendingAcceptance → AwaitingFunding),
-   * then fund it from the wallet balance (→ Funded). If the funding call
-   * fails — e.g. the balance dropped after the check — the deal stays
-   * accepted-but-unfunded and the buyer funds it from the deal page; the
-   * error shown here is the reason, never a bank-account prompt.
+   * Wallet flow: one fund-from-wallet call accepts a pending deal and funds
+   * it from the wallet balance, moving it straight to inspection. If the
+   * call fails — e.g. the balance dropped after the check — the deal stays
+   * unaccepted and the error shown here is the reason, never a bank prompt.
    */
-  private doAcceptAndFundFromWallet(): void {
+  private fundFromWallet(): void {
     if (this.isProcessing()) return;
-    const d = this.deal();
-    if (!d) {
+    if (!this.deal()) {
       this.actionError.set('deal_detail_load_error');
       return;
     }
     this.isProcessing.set(true);
     this.actionError.set(null);
-
-    this.dealsApi.acceptDeal(this.dealId).subscribe({
-      next: (res) => {
-        if (!res.success) {
-          this.isProcessing.set(false);
-          this.actionError.set('home_deal_action_error');
+    this.dealsApi.fundFromWallet(this.dealId, this.fundingAddressId()).subscribe({
+      next: (fundRes) => {
+        this.isProcessing.set(false);
+        if (!fundRes.success) {
+          this.actionError.set(
+            fundRes.errors?.[0]?.code === 'WALLET_INSUFFICIENT_BALANCE'
+              ? 'accept_deal_wallet_insufficient'
+              : 'home_deal_action_error',
+          );
           return;
         }
-        this.dealsApi.fundFromWallet(this.dealId).subscribe({
-          next: (fundRes) => {
-            this.isProcessing.set(false);
-            if (!fundRes.success) {
-              this.actionError.set(
-                fundRes.errors?.[0]?.code === 'WALLET_INSUFFICIENT_BALANCE'
-                  ? 'accept_deal_wallet_insufficient'
-                  : 'home_deal_action_error',
-              );
-              return;
-            }
-            // Accepted and funded: back to the deal detail, which shows the
-            // confirmation banner for ?accepted=1.
-            void this.router.navigate(['/deals', this.dealId], { queryParams: { accepted: '1' } });
-          },
-          error: () => {
-            this.isProcessing.set(false);
-            this.actionError.set('home_deal_action_error');
-          },
-        });
+        // Accepted and funded: back to the deal detail, which shows the
+        // confirmation banner for ?accepted=1.
+        void this.router.navigate(['/deals', this.dealId], { queryParams: { accepted: '1' } });
       },
       error: () => {
         this.isProcessing.set(false);
@@ -1327,29 +1331,58 @@ export class AcceptDealComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
-  private doAccept(): void {
+  /**
+   * Apple Pay / mada flow: one /fund call accepts a pending deal, freezes
+   * the selected address and starts the payment session. A real provider
+   * session redirects to its checkout; the current Fake provider has no
+   * checkout page, so its session is completed through the existing dev
+   * completion endpoint and the deal lands in inspection immediately —
+   * the buyer is never left on an extra fund/confirm step.
+   */
+  private fundWithGateway(): void {
     if (this.isProcessing()) return;
-    const d = this.deal();
-    // No deal loaded (still loading, or the load failed): there is nothing
-    // to accept. The error card is the way back, not this button.
-    if (!d) {
+    if (!this.deal()) {
       this.actionError.set('deal_detail_load_error');
       return;
     }
     this.isProcessing.set(true);
     this.actionError.set(null);
+    this.dealsApi.fundDeal(this.dealId, this.fundingAddressId()).subscribe({
+      next: (res) => {
+        if (!res.success || !res.data) {
+          this.isProcessing.set(false);
+          this.actionError.set('home_deal_action_error');
+          return;
+        }
+        if (res.data.provider?.toLowerCase() === 'fake') {
+          this.completeFakePayment();
+          return;
+        }
+        if (res.data.redirectUrl) {
+          // Keep processing on: the browser is leaving for checkout, and a
+          // second tap must not start another session meanwhile.
+          globalThis.location.assign(res.data.redirectUrl);
+          return;
+        }
+        this.isProcessing.set(false);
+        this.actionError.set('home_deal_action_error');
+      },
+      error: () => {
+        this.isProcessing.set(false);
+        this.actionError.set('home_deal_action_error');
+      },
+    });
+  }
 
-    // Accept takes no body: no terms flag, no delivery address (shipping
-    // moves to the shipping carrier APIs).
-    this.dealsApi.acceptDeal(this.dealId).subscribe({
+  /** Complete the Fake provider session started by fundWithGateway(). */
+  private completeFakePayment(): void {
+    this.dealsApi.completeFakePayment(this.dealId).subscribe({
       next: (res) => {
         this.isProcessing.set(false);
         if (!res.success) {
           this.actionError.set('home_deal_action_error');
           return;
         }
-        // Accepted: back to the deal detail, which shows the confirmation
-        // banner for ?accepted=1.
         void this.router.navigate(['/deals', this.dealId], { queryParams: { accepted: '1' } });
       },
       error: () => {

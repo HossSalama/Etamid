@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
-import { DealDetail, DealsService, LookupItem, UserAddress } from '../../core/services/deals.service';
+import { DealDetail, DealsService } from '../../core/services/deals.service';
 import { LanguageService } from '../../core/services/language.service';
 
 @Component({
@@ -70,7 +70,7 @@ import { LanguageService } from '../../core/services/language.service';
 
           <div class="card-inner-divider"></div>
 
-          <!-- Middle Row: Seller Avatar + Name + Label, WhatsApp circular green button -->
+          <!-- Middle Row: Counterparty avatar + role-aware label + name, WhatsApp button -->
           <div class="deal-seller-row">
             <div class="seller-info-group">
               <div class="seller-avatar" aria-hidden="true">
@@ -80,7 +80,7 @@ import { LanguageService } from '../../core/services/language.service';
                 </svg>
               </div>
               <div class="seller-texts">
-                <span class="seller-label">{{ lang.t('open_dispute_seller') }}</span>
+                <span class="seller-label">{{ lang.t(counterpartyLabelKey()) }}</span>
                 <strong class="seller-name">{{ d.counterpartyName }}</strong>
               </div>
             </div>
@@ -146,20 +146,12 @@ import { LanguageService } from '../../core/services/language.service';
           </p>
         </section>
 
-        <!-- Contextual Action Buttons if action is needed (Accept, Deliver, Release, Dispute, etc.) -->
+        <!-- Contextual actions. There is no separate fund, deliver or
+             dispute button: funding happens on the accept screen, and
+             «تواصل مع الدعم» below is itself the dispute entry. -->
         @if (d.availableActions.includes('accept')) {
           <button type="button" class="btn-action-coral" (click)="startAccept()" [disabled]="isProcessing()">
             {{ lang.t('home_deal_accept') }}
-          </button>
-        }
-        @if (d.availableActions.includes('fund') && !showFakePay()) {
-          <button type="button" class="btn-action-coral" (click)="fund()" [disabled]="isProcessing()">
-            {{ lang.t('home_deal_fund') }}
-          </button>
-        }
-        @if (d.availableActions.includes('deliver')) {
-          <button type="button" class="btn-action-coral" (click)="deliver()" [disabled]="isProcessing()">
-            {{ lang.t('home_deal_deliver') }}
           </button>
         }
         @if (d.availableActions.includes('release')) {
@@ -167,40 +159,15 @@ import { LanguageService } from '../../core/services/language.service';
             {{ lang.t('home_deal_release') }}
           </button>
         }
-        <!-- Design (deal details-buyer-accept): the buyer in Inspection gets
-             "تواصل مع الدعم" next to the release button. Shown exactly when
-             release is available (buyer + Inspection) — the funded screen
-             (deal details 3) has no such button. The dispute link stays
-             below it: the design has no dispute button here, but the
-             failure screen (the design's dispute path) does not exist yet,
-             so removing it would leave disputes unreachable. -->
-        @if (d.availableActions.includes('release')) {
-          <a class="btn-action-outline" [routerLink]="['/support/contact']">
+        @if (contactSupportRoute(); as supportRoute) {
+          <a class="btn-action-outline" [routerLink]="supportRoute">
             {{ lang.t('deal_detail_contact_support') }}
-          </a>
-        }
-        @if (d.availableActions.includes('dispute')) {
-          <a class="btn-action-outline" [routerLink]="['/deals', d.id, 'dispute']">
-            {{ lang.t('open_dispute_title') }}
           </a>
         }
         @if (d.availableActions.includes('reject')) {
           <button type="button" class="btn-action-outline" (click)="goToReject(d.id)">
             {{ lang.t('deal_detail_reject') }}
           </button>
-        }
-        <!-- Deal-failure entry (design «لم تستلم المنتج؟»): buyer only, while
-             the deal is in delivery or inspection. The /not-received page is
-             built separately; this link only routes to it. -->
-        @if (d.role === 'buyer' && (d.status === 'in_delivery' || d.status === 'inspection')) {
-          <a class="btn-action-outline" [routerLink]="['/deals', d.id, 'not-received']">
-            {{ lang.t('deal_not_received_title') }}
-          </a>
-        }
-        @if (d.status === 'released' || d.status === 'refunded') {
-          <a class="btn-action-outline" [routerLink]="['/support/contact']">
-            {{ lang.t('deal_detail_contact_support') }}
-          </a>
         }
 
         <!-- 5. Bottom Solid Black Button: تحميل العقد الالكتروني -->
@@ -233,7 +200,7 @@ import { LanguageService } from '../../core/services/language.service';
               <div class="contract-meta-grid">
                 <div><strong>{{ lang.t('deal_detail_number') }}:</strong> #{{ d.number }}</div>
                 <div><strong>{{ lang.t('deal_detail_created') }}:</strong> {{ formattedOrderDate() }}</div>
-                <div><strong>{{ lang.t('open_dispute_seller') }}:</strong> {{ d.counterpartyName }}</div>
+                <div><strong>{{ lang.t(counterpartyLabelKey()) }}:</strong> {{ d.counterpartyName }}</div>
                 <div><strong>{{ lang.t('deal_detail_amount') }}:</strong> {{ (d.amount).toLocaleString() }} {{ lang.t('home_sar') }}</div>
               </div>
               <div class="contract-clause">
@@ -509,6 +476,7 @@ import { LanguageService } from '../../core/services/language.service';
       display: flex;
       align-items: center;
       gap: 0.75rem;
+      min-width: 0;
     }
 
     .seller-avatar {
@@ -526,6 +494,7 @@ import { LanguageService } from '../../core/services/language.service';
       display: flex;
       flex-direction: column;
       gap: 0.1rem;
+      min-width: 0;
     }
 
     .seller-label {
@@ -538,11 +507,13 @@ import { LanguageService } from '../../core/services/language.service';
       color: #111827;
       font-size: 0.95rem;
       font-weight: 850;
+      overflow-wrap: anywhere;
     }
 
     .btn-whatsapp {
       width: 40px;
       height: 40px;
+      flex-shrink: 0;
       border-radius: 50%;
       background: #25d366;
       border: none;
@@ -593,6 +564,7 @@ import { LanguageService } from '../../core/services/language.service';
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 1rem;
       padding: 0.45rem 0;
 
       &:not(:last-child) {
@@ -610,6 +582,8 @@ import { LanguageService } from '../../core/services/language.service';
       font-size: 0.92rem;
       font-weight: 800;
       color: #111827;
+      text-align: end;
+      overflow-wrap: anywhere;
     }
 
     .date-num {
@@ -641,12 +615,13 @@ import { LanguageService } from '../../core/services/language.service';
       margin: 0;
       direction: ltr;
       text-align: right;
+      overflow-wrap: anywhere;
     }
 
     /* Action Buttons */
     .btn-action-coral {
       width: 100%;
-      height: 48px;
+      min-height: 48px;
       background: #eb5757;
       color: #ffffff;
       border: none;
@@ -667,7 +642,7 @@ import { LanguageService } from '../../core/services/language.service';
 
     .btn-action-outline {
       width: 100%;
-      height: 48px;
+      min-height: 48px;
       background: transparent;
       color: #eb5757;
       border: 1.5px solid #eb5757;
@@ -691,7 +666,7 @@ import { LanguageService } from '../../core/services/language.service';
     /* Solid Black Button: تحميل العقد الالكتروني */
     .btn-figma-primary {
       width: 100%;
-      height: 52px;
+      min-height: 52px;
       background: #000000;
       color: #ffffff;
       border: none;
@@ -781,6 +756,7 @@ import { LanguageService } from '../../core/services/language.service';
       max-width: 720px;
       max-height: 90vh;
       overflow-y: auto;
+      box-sizing: border-box;
       padding: 1.5rem;
       box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
       display: flex;
@@ -909,7 +885,6 @@ export class DealDetailComponent {
   readonly actionError = signal<string | null>(null);
   readonly isProcessing = signal(false);
 
-  readonly showFakePay = signal(false);
   readonly showContractModal = signal(false);
   readonly showAcceptedBanner = signal(false);
 
@@ -930,6 +905,46 @@ export class DealDetailComponent {
     } catch {
       return '—';
     }
+  });
+
+  /** The counterparty is the seller when the signed-in user is the buyer, and vice versa. */
+  readonly counterpartyLabelKey = computed(() =>
+    this.deal()?.role === 'seller'
+      ? 'deal_detail_counterparty_buyer'
+      : 'deal_detail_counterparty_seller',
+  );
+
+  /**
+   * «تواصل مع الدعم» is the single dispute entry while the deal exists:
+   * an open dispute goes to the buyer–admin messages thread; a buyer still
+   * inside the dispute window (inspection, or released within 3 days —
+   * exactly when the API offers the dispute action) goes to the open form;
+   * outside that window it is the normal support form. More than 3 days
+   * after receipt/completion the button is removed from deal detail even
+   * when a dispute is open; the thread then stays reachable through
+   * Support Requests only. The seller reaches the read-only thread when a
+   * dispute exists inside the window, otherwise the normal support form.
+   */
+  readonly contactSupportRoute = computed<(string | number)[] | null>(() => {
+    const d = this.deal();
+    if (!d) return null;
+    if (d.completedAt) {
+      const completedAt = Date.parse(d.completedAt);
+      if (!Number.isNaN(completedAt) && Date.now() > completedAt + 3 * 24 * 60 * 60 * 1000) {
+        return null;
+      }
+    }
+    if (d.isDisputed) return ['/deals', d.id, 'dispute'];
+    if (d.role === 'buyer' && d.availableActions.includes('dispute')) {
+      return ['/deals', d.id, 'dispute', 'open'];
+    }
+    if (d.role === 'seller' && ['inspection', 'released', 'refunded', 'refund_pending'].includes(d.status)) {
+      return ['/support/contact'];
+    }
+    if (d.role === 'buyer' && ['inspection', 'refunded', 'refund_pending'].includes(d.status)) {
+      return ['/support/contact'];
+    }
+    return null;
   });
 
   constructor() {
@@ -1007,50 +1022,6 @@ export class DealDetailComponent {
     const d = this.deal();
     if (!d) return;
     void this.router.navigate(['/deals', d.id, 'accept']);
-  }
-
-  fund(): void {
-    const d = this.deal();
-    if (!d || this.isProcessing()) return;
-    this.isProcessing.set(true);
-    this.actionError.set(null);
-    this.dealsApi.fundDeal(d.id).subscribe({
-      next: (response) => {
-        this.isProcessing.set(false);
-        if (!response.success) {
-          this.actionError.set('home_deal_action_error');
-          return;
-        }
-        // Funded: land on home with ?funded=1 so the fund success state
-        // can be shown there.
-        void this.router.navigate(['/home'], { queryParams: { funded: '1' } });
-      },
-      error: () => {
-        this.isProcessing.set(false);
-        this.actionError.set('home_deal_action_error');
-      },
-    });
-  }
-
-  deliver(): void {
-    const d = this.deal();
-    if (!d || this.isProcessing()) return;
-    this.isProcessing.set(true);
-    this.actionError.set(null);
-    this.dealsApi.deliverDeal(d.id).subscribe({
-      next: (response) => {
-        this.isProcessing.set(false);
-        if (!response.success) {
-          this.actionError.set('home_deal_action_error');
-          return;
-        }
-        this.load();
-      },
-      error: () => {
-        this.isProcessing.set(false);
-        this.actionError.set('home_deal_action_error');
-      },
-    });
   }
 
   release(): void {
