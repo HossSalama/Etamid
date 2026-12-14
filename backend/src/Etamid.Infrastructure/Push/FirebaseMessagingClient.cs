@@ -111,20 +111,17 @@ public sealed class FirebaseMessagingClient : IFcmClient
 
             try
             {
-                FirebaseApp app;
-                try
+                // GetInstance returns null when no app with this name exists
+                // yet (it does not throw), so the first-run path is the null
+                // check below.
+                var app = FirebaseApp.GetInstance(AppName);
+                if (app is null)
                 {
-                    app = FirebaseApp.GetInstance(AppName);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    // Normal first-run path: no app with this name exists yet.
-                    _logger.LogDebug(ex, "No Firebase app '{AppName}' yet; creating it.", AppName);
                     var credential = CredentialFactory.FromFile<ServiceAccountCredential>(_options.ServiceAccountPath).ToGoogleCredential();
                     app = FirebaseApp.Create(new AppOptions
                     {
                         Credential = credential,
-                        ProjectId = _projectId
+                        ProjectId = string.IsNullOrWhiteSpace(_projectId) ? null : _projectId
                     }, AppName);
                 }
 
