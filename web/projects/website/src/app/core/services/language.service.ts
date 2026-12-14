@@ -833,6 +833,10 @@ export class LanguageService {
       deal_lookup_deals: 'صفقة ناجحة',
       deal_lookup_email_verified: 'البريد موثّق',
       deal_lookup_nafath_verified: 'نفاذ موثّق',
+      deal_lookup_no_results: 'لا توجد نتائج مطابقة. تحقق من الرقم أو الكود وحاول مرة أخرى.',
+      deal_lookup_error: 'تعذّر البحث عن الطرف الآخر حاليًا. حاول مرة أخرى.',
+      deal_lookup_results_label: 'نتائج البحث عن الطرف الآخر',
+      deal_lookup_selected: 'الطرف الآخر المحدد',
 
       // New Deal Modal
       modal_deal_title: 'فتح معاملة وساطة جديدة',
@@ -1837,6 +1841,10 @@ export class LanguageService {
       deal_lookup_deals: 'successful deals',
       deal_lookup_email_verified: 'Email verified',
       deal_lookup_nafath_verified: 'Nafath verified',
+      deal_lookup_no_results: 'No matching results. Check the number or code and try again.',
+      deal_lookup_error: 'We could not search for the other party right now. Please try again.',
+      deal_lookup_results_label: 'Other party search results',
+      deal_lookup_selected: 'Selected other party',
 
       // New Deal Modal
       modal_deal_title: 'Open New Escrow Deal',

@@ -659,3 +659,89 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Counterparty live-search results (14 Dec 2026) */
+.lookup-status,
+.lookup-empty {
+  display: block;
+  margin-top: 0.5rem;
+  font-size: 0.88rem;
+  color: #6b7280;
+}
+
+.lookup-results {
+  display: flex;
+  flex-direction: column;
+  margin-top: 0.5rem;
+  border: 1px solid #e1e4e8;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.lookup-result {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem 0.9rem;
+  border: 0;
+  border-bottom: 1px solid #f1f5f9;
+  background: #fff;
+  color: #111827;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  &:hover,
+  &:focus-visible {
+    background: #f0fdf4;
+    outline: none;
+  }
+}
+
+.lookup-avatar {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.lookup-avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #dcfce7;
+  color: #14532d;
+  font-weight: 800;
+}
+
+.lookup-result-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  strong,
+  small {
+    overflow-wrap: anywhere;
+  }
+
+  small {
+    color: #6b7280;
+  }
+}
+
+.lookup-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}

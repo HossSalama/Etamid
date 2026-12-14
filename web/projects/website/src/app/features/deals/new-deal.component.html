@@ -58,9 +58,11 @@
                   [placeholder]="lang.t('deal_counterparty_placeholder')"
                   autocomplete="off"
                   maxlength="50"
-                  (input)="buyerPreview.set(null); buyerLookupError.set(false)"
+                  [attr.aria-expanded]="buyerResults().length > 0"
+                  aria-controls="buyerLookupResults"
+                  (input)="onCounterpartyInput($any($event.target).value)"
                 />
-                <button type="button" class="lookup-icon-btn" [disabled]="isLookingUpBuyer() || !dealForm.controls.buyerPhoneOrCode.value?.trim()" (click)="lookupBuyer()" [attr.aria-label]="lang.t('deal_lookup_buyer')" [title]="lang.t('deal_lookup_buyer')">
+                <button type="button" class="lookup-icon-btn" [disabled]="isLookingUpBuyer() || (dealForm.controls.buyerPhoneOrCode.value?.trim()?.length ?? 0) < 2" (click)="lookupBuyer()" [attr.aria-label]="lang.t('deal_lookup_buyer')" [title]="lang.t('deal_lookup_buyer')">
                   @if (isLookingUpBuyer()) {
                     <span class="spinner spinner-dark" aria-hidden="true"></span>
                   } @else {
@@ -71,9 +73,51 @@
                   }
                 </button>
               </div>
+              @if (isLookingUpBuyer()) {
+                <small class="lookup-status" role="status" aria-live="polite">{{ lang.t('deal_lookup_checking') }}</small>
+              }
+              @if (buyerResults().length > 0) {
+                <div id="buyerLookupResults" class="lookup-results" role="listbox" [attr.aria-label]="lang.t('deal_lookup_results_label')">
+                  @for (result of buyerResults(); track result.sellerId) {
+                    <button type="button" class="lookup-result" role="option" aria-selected="false" (click)="selectBuyer(result)">
+                      @if (result.avatarUrl) {
+                        <img class="lookup-avatar" [src]="result.avatarUrl" alt="" />
+                      } @else {
+                        <span class="lookup-avatar lookup-avatar-fallback" aria-hidden="true">{{ result.name.charAt(0) }}</span>
+                      }
+                      <span class="lookup-result-main">
+                        <strong>{{ result.name }}</strong>
+                        @if (result.storeName) {
+                          <small>{{ result.storeName }}</small>
+                        }
+                        <small class="lookup-result-meta">
+                          <span dir="ltr">{{ result.code }}</span>
+                          @if (result.emailVerified) {
+                            <span>✓ {{ lang.t('deal_lookup_email_verified') }}</span>
+                          }
+                          @if (result.nafathVerified) {
+                            <span>✓ {{ lang.t('deal_lookup_nafath_verified') }}</span>
+                          }
+                          @if (result.rating > 0) {
+                            <span>★ {{ result.rating }} {{ lang.t('deal_lookup_rating') }}</span>
+                          }
+                          @if (result.successfulDeals > 0) {
+                            <span>{{ result.successfulDeals }} {{ lang.t('deal_lookup_deals') }}</span>
+                          }
+                        </small>
+                      </span>
+                    </button>
+                  }
+                </div>
+              } @else if (buyerSearchDone() && !buyerPreview()) {
+                <small class="lookup-empty" role="status" aria-live="polite">{{ lang.t('deal_lookup_no_results') }}</small>
+              }
               @if (buyerPreview(); as buyer) {
-                <div class="seller-preview" role="status">
+                <div class="seller-preview" role="status" [attr.aria-label]="lang.t('deal_lookup_selected')">
                   <strong>{{ buyer.name }}</strong>
+                  @if (buyer.storeName) {
+                    <span>{{ buyer.storeName }}</span>
+                  }
                   <span dir="ltr">{{ buyer.code }}</span>
                   @if (buyer.emailVerified || buyer.nafathVerified) {
                     <span>{{ buyer.emailVerified ? '✓ ' + lang.t('deal_lookup_email_verified') : '' }} {{ buyer.nafathVerified ? '✓ ' + lang.t('deal_lookup_nafath_verified') : '' }}</span>
@@ -81,7 +125,7 @@
                 </div>
               }
               @if (buyerLookupError()) {
-                <small class="field-error" role="alert">{{ lang.t('deal_error_buyer_not_found') }}</small>
+                <small class="field-error" role="alert">{{ lang.t('deal_lookup_error') }}</small>
               }
               @if (dealForm.controls.buyerPhoneOrCode.touched && dealForm.controls.buyerPhoneOrCode.invalid) {
                 <small class="field-error">{{ lang.t('deal_counterparty_error') }}</small>

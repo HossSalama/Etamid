@@ -1,4 +1,6 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, catchError, debounceTime, filter, map, merge, of, switchMap } from 'rxjs';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   DealsService, CompanyInstallmentInput, CreateCompanyDealRequest, Counterparty,
@@ -91,22 +93,70 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                       type="text"
                       class="wizard-input"
                       dir="ltr"
+                      autocomplete="off"
                       [placeholder]="lang.t('deal_counterparty_placeholder')"
                       [value]="counterparty()"
-                      (input)="counterparty.set($any($event.target).value)"
+                      [attr.aria-expanded]="counterpartyResults().length > 0"
+                      aria-controls="companyLookupResults"
+                      (input)="onCounterpartyInput($any($event.target).value)"
                     />
-                    <button type="button" class="btn btn-outline-coral" (click)="lookup()">
+                    <button type="button" class="btn btn-outline-coral" [disabled]="isLookingUp() || counterparty().trim().length < 2" (click)="lookup()">
                       {{ lang.t('company_lookup') }}
                     </button>
                   </div>
+                  @if (isLookingUp()) {
+                    <small class="lookup-status" role="status" aria-live="polite">{{ lang.t('deal_lookup_checking') }}</small>
+                  }
+                  @if (counterpartyResults().length > 0) {
+                    <div id="companyLookupResults" class="lookup-results" role="listbox" [attr.aria-label]="lang.t('deal_lookup_results_label')">
+                      @for (result of counterpartyResults(); track result.sellerId) {
+                        <button type="button" class="lookup-result" role="option" aria-selected="false" (click)="selectCounterparty(result)">
+                          @if (result.avatarUrl) {
+                            <img class="lookup-avatar" [src]="result.avatarUrl" alt="" />
+                          } @else {
+                            <span class="lookup-avatar lookup-avatar-fallback" aria-hidden="true">{{ result.name.charAt(0) }}</span>
+                          }
+                          <span class="lookup-result-main">
+                            <strong>{{ result.name }}</strong>
+                            @if (result.storeName) {
+                              <small>{{ result.storeName }}</small>
+                            }
+                            <small class="lookup-result-meta">
+                              <span dir="ltr">{{ result.code }}</span>
+                              @if (result.emailVerified) {
+                                <span>✓ {{ lang.t('deal_lookup_email_verified') }}</span>
+                              }
+                              @if (result.nafathVerified) {
+                                <span>✓ {{ lang.t('deal_lookup_nafath_verified') }}</span>
+                              }
+                              @if (result.rating > 0) {
+                                <span>★ {{ result.rating }} {{ lang.t('deal_lookup_rating') }}</span>
+                              }
+                              @if (result.successfulDeals > 0) {
+                                <span>{{ result.successfulDeals }} {{ lang.t('deal_lookup_deals') }}</span>
+                              }
+                            </small>
+                          </span>
+                        </button>
+                      }
+                    </div>
+                  } @else if (lookupSearchDone() && !counterpartyPreview()) {
+                    <small class="lookup-empty" role="status" aria-live="polite">{{ lang.t('company_lookup_not_found') }}</small>
+                  }
                   @if (counterpartyPreview(); as preview) {
-                    <div class="badge badge-success" style="margin-top: 0.5rem; width: fit-content; padding: 0.4rem 0.8rem;">
+                    <div class="badge badge-success" role="status" [attr.aria-label]="lang.t('deal_lookup_selected')" style="margin-top: 0.5rem; width: fit-content; max-width: 100%; padding: 0.4rem 0.8rem;">
                       ✓ {{ preview.name }} ({{ preview.code }})
+                      @if (preview.emailVerified) {
+                        <span>✓ {{ lang.t('deal_lookup_email_verified') }}</span>
+                      }
+                      @if (preview.nafathVerified) {
+                        <span>✓ {{ lang.t('deal_lookup_nafath_verified') }}</span>
+                      }
                     </div>
                   }
                   @if (lookupError()) {
-                    <div class="badge badge-danger" style="margin-top: 0.5rem; padding: 0.4rem 0.8rem;">
-                      {{ lang.t('company_lookup_not_found') }}
+                    <div class="badge badge-danger" role="alert" style="margin-top: 0.5rem; padding: 0.4rem 0.8rem;">
+                      {{ lang.t('deal_lookup_error') }}
                     </div>
                   }
                 }
@@ -541,6 +591,65 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       display: flex;
       gap: 0.5rem;
     }
+    .wizard-lookup-row .wizard-input { flex: 1 1 auto; min-width: 0; }
+    .lookup-status, .lookup-empty {
+      display: block;
+      margin-top: 0.5rem;
+      font-size: 0.88rem;
+      color: #6b7280;
+    }
+    .lookup-results {
+      display: flex;
+      flex-direction: column;
+      margin-top: 0.5rem;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      background: #fff;
+      overflow: hidden;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+    .lookup-result {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      width: 100%;
+      min-width: 0;
+      padding: 0.7rem 0.9rem;
+      border: 0;
+      border-bottom: 1px solid #f1f5f9;
+      background: #fff;
+      color: #111827;
+      font: inherit;
+      text-align: start;
+      cursor: pointer;
+    }
+    .lookup-result:last-child { border-bottom: 0; }
+    .lookup-result:hover, .lookup-result:focus-visible { background: #f0fdf4; outline: none; }
+    .lookup-avatar {
+      flex: 0 0 40px;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .lookup-avatar-fallback {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #dcfce7;
+      color: #14532d;
+      font-weight: 800;
+    }
+    .lookup-result-main {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .lookup-result-main strong, .lookup-result-main small { overflow-wrap: anywhere; }
+    .lookup-result-main small { color: #6b7280; }
+    .lookup-result-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
     .wizard-section-title {
       font-size: 1.15rem;
       font-weight: 850;
@@ -700,7 +809,12 @@ export class CompanyDealWizardComponent implements OnInit {
   protected readonly counterpartyName = signal('');
   protected readonly counterparty = signal('');
   protected readonly counterpartyPreview = signal<Counterparty | null>(null);
+  protected readonly counterpartyResults = signal<Counterparty[]>([]);
+  protected readonly lookupSearchDone = signal(false);
+  protected readonly isLookingUp = signal(false);
   protected readonly lookupError = signal(false);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly counterpartySearchRequests = new Subject<{ q: string; immediate: boolean }>();
   protected readonly title = signal('');
   protected readonly details = signal('');
   protected readonly total = signal(0);
@@ -718,6 +832,46 @@ export class CompanyDealWizardComponent implements OnInit {
   protected readonly newLabel = signal('');
   protected readonly newAmount = signal<number | null>(null);
   protected readonly newDue = signal('');
+
+  constructor() {
+    // Live company-counterparty search: typing is debounced, the lookup
+    // button is immediate, and switchMap cancels a slower earlier request
+    // so stale results can never overwrite newer ones. The endpoint
+    // returns a list; nothing is auto-selected. Edit mode never searches
+    // (the field is readonly there and lookup() guards on editId).
+    merge(
+      this.counterpartySearchRequests.pipe(filter((r) => !r.immediate), debounceTime(300)),
+      this.counterpartySearchRequests.pipe(filter((r) => r.immediate)),
+    )
+      .pipe(
+        map((r) => r.q.trim()),
+        switchMap((q) => {
+          if (q.length < 2 || this.editId()) return of(null);
+          this.isLookingUp.set(true);
+          return this.dealsService.lookupSeller(q, true).pipe(
+            map((response) => ({ response })),
+            catchError(() => of({ response: null })),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((result) => {
+        this.isLookingUp.set(false);
+        if (!result) {
+          this.counterpartyResults.set([]);
+          this.lookupSearchDone.set(false);
+          return;
+        }
+        if (!result.response?.success || !result.response.data) {
+          this.counterpartyResults.set([]);
+          this.lookupSearchDone.set(false);
+          this.lookupError.set(true);
+          return;
+        }
+        this.counterpartyResults.set(result.response.data);
+        this.lookupSearchDone.set(true);
+      });
+  }
 
   ngOnInit(): void {
     if (!this.auth.isAuthenticated()) {
@@ -828,23 +982,35 @@ export class CompanyDealWizardComponent implements OnInit {
       : `Installment ${index + 1}`;
   }
 
+  protected onCounterpartyInput(value: string): void {
+    this.counterparty.set(value);
+    // Typing after a selection clears it and searches again.
+    this.counterpartyPreview.set(null);
+    this.lookupError.set(false);
+    if (value.trim().length < 2) {
+      this.counterpartyResults.set([]);
+      this.lookupSearchDone.set(false);
+    }
+    this.counterpartySearchRequests.next({ q: value, immediate: false });
+  }
+
   protected lookup(): void {
     const q = this.counterparty().trim();
-    if (!q) return;
+    if (q.length < 2 || this.editId()) return;
+    this.counterpartyPreview.set(null);
     this.lookupError.set(false);
-    this.dealsService.lookupSeller(q, true).subscribe({
-      next: (res) => {
-        const preview = res.data ?? null;
-        this.counterpartyPreview.set(preview);
-        this.lookupError.set(!preview);
-        // Fill the company-name field from the lookup when it is empty.
-        if (preview && !this.counterpartyName().trim()) this.counterpartyName.set(preview.name);
-      },
-      error: () => {
-        this.counterpartyPreview.set(null);
-        this.lookupError.set(true);
-      },
-    });
+    this.counterpartySearchRequests.next({ q, immediate: true });
+  }
+
+  protected selectCounterparty(selected: Counterparty): void {
+    this.counterparty.set(selected.code);
+    this.counterpartyPreview.set(selected);
+    this.counterpartyResults.set([]);
+    this.lookupSearchDone.set(false);
+    this.lookupError.set(false);
+    // Fill the company-name field from the selection only when it is
+    // empty; a name the user already typed is never overwritten.
+    if (!this.counterpartyName().trim()) this.counterpartyName.set(selected.name);
   }
 
   protected uploadContract(file: File | undefined): void {

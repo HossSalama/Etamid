@@ -1,5 +1,7 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, catchError, debounceTime, filter, map, merge, of, switchMap } from 'rxjs';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
@@ -36,32 +38,81 @@ export class NewDealComponent implements OnInit {
   readonly createdDeal = signal<CreatedDeal | null>(null);
   readonly shippingCompanies = signal<LookupItem[]>([]);
   readonly buyerPreview = signal<Counterparty | null>(null);
+  readonly buyerResults = signal<Counterparty[]>([]);
+  readonly buyerSearchDone = signal(false);
   readonly isLookingUpBuyer = signal(false);
   readonly buyerLookupError = signal(false);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly buyerSearchRequests = new Subject<{ q: string; immediate: boolean }>();
   readonly selectedImage = signal<File | null>(null);
   readonly imagePreviewUrl = signal<string | null>(null);
   readonly imageUploadError = signal(false);
 
-  lookupBuyer(): void {
-    const q = (this.dealForm.controls.buyerPhoneOrCode.value ?? '').trim();
-    if (!q || this.isLookingUpBuyer()) return;
-    this.isLookingUpBuyer.set(true);
-    this.buyerLookupError.set(false);
-    this.buyerPreview.set(null);
-    this.dealsApi.lookupBuyer(q).subscribe({
-      next: (response) => {
+  constructor() {
+    // Live counterparty search: typing is debounced, the search button is
+    // immediate, and switchMap cancels a slower earlier request so stale
+    // results can never overwrite newer ones. The endpoint returns a list;
+    // nothing is auto-selected — the user taps a result, or submits an
+    // exact phone/code typed manually.
+    merge(
+      this.buyerSearchRequests.pipe(filter((r) => !r.immediate), debounceTime(300)),
+      this.buyerSearchRequests.pipe(filter((r) => r.immediate)),
+    )
+      .pipe(
+        map((r) => r.q.trim()),
+        switchMap((q) => {
+          if (q.length < 2) return of(null);
+          this.isLookingUpBuyer.set(true);
+          return this.dealsApi.lookupBuyer(q).pipe(
+            map((response) => ({ response })),
+            catchError(() => of({ response: null })),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((result) => {
         this.isLookingUpBuyer.set(false);
-        if (!response.success || !response.data) {
+        if (!result) {
+          this.buyerResults.set([]);
+          this.buyerSearchDone.set(false);
+          return;
+        }
+        if (!result.response?.success || !result.response.data) {
+          this.buyerResults.set([]);
+          this.buyerSearchDone.set(false);
           this.buyerLookupError.set(true);
           return;
         }
-        this.buyerPreview.set(response.data);
-      },
-      error: () => {
-        this.isLookingUpBuyer.set(false);
-        this.buyerLookupError.set(true);
-      },
-    });
+        this.buyerResults.set(result.response.data);
+        this.buyerSearchDone.set(true);
+      });
+  }
+
+  onCounterpartyInput(value: string): void {
+    // Typing after a selection clears it and searches again.
+    this.buyerPreview.set(null);
+    this.buyerLookupError.set(false);
+    if (value.trim().length < 2) {
+      this.buyerResults.set([]);
+      this.buyerSearchDone.set(false);
+    }
+    this.buyerSearchRequests.next({ q: value, immediate: false });
+  }
+
+  lookupBuyer(): void {
+    const q = (this.dealForm.controls.buyerPhoneOrCode.value ?? '').trim();
+    if (q.length < 2) return;
+    this.buyerPreview.set(null);
+    this.buyerLookupError.set(false);
+    this.buyerSearchRequests.next({ q, immediate: true });
+  }
+
+  selectBuyer(buyer: Counterparty): void {
+    this.dealForm.controls.buyerPhoneOrCode.setValue(buyer.code);
+    this.buyerPreview.set(buyer);
+    this.buyerResults.set([]);
+    this.buyerSearchDone.set(false);
+    this.buyerLookupError.set(false);
   }
 
   readonly dealForm = this.fb.group({

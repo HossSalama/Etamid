@@ -613,8 +613,11 @@ export class DealsService {
     return this.http.get<ApiResponse<DealDetail>>(`${this.baseUrl}/deals/${id}`);
   }
 
-  lookupBuyer(q: string, companyOnly = false): Observable<ApiResponse<Counterparty>> {
-    return this.http.get<ApiResponse<Counterparty>>(`${this.baseUrl}/users/lookup`, {
+  // The lookup endpoint returns a LIST (up to 20 partial phone/code matches
+  // from 2 characters); selecting a result fills the form with its code,
+  // which deal creation then resolves exactly.
+  lookupBuyer(q: string, companyOnly = false): Observable<ApiResponse<Counterparty[]>> {
+    return this.http.get<ApiResponse<Counterparty[]>>(`${this.baseUrl}/users/lookup`, {
       params: { q, ...(companyOnly ? { companyOnly: 'true' } : {}) },
     });
   }
@@ -622,7 +625,7 @@ export class DealsService {
   // Company deals look the counterparty up by phone or code through the same
   // endpoint — with companyOnly the lookup refuses individuals, so the wizard
   // fails fast instead of at create.
-  lookupSeller(q: string, companyOnly = false): Observable<ApiResponse<Counterparty>> {
+  lookupSeller(q: string, companyOnly = false): Observable<ApiResponse<Counterparty[]>> {
     return this.lookupBuyer(q, companyOnly);
   }
 
