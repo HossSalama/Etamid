@@ -58,6 +58,14 @@ public sealed class FirebaseMessagingClient : IFcmClient
             // iOS: default sound + app-icon badge with the unread count.
             Apns = new ApnsConfig
             {
+                // iOS 13+ requires the push-type header; without it APNs can
+                // accept the message and never display it. Priority 10 is
+                // immediate delivery for a user-visible alert.
+                Headers = new Dictionary<string, string>
+                {
+                    ["apns-push-type"] = "alert",
+                    ["apns-priority"] = "10"
+                },
                 Aps = new Aps { Sound = "default", Badge = badgeCount }
             },
             // Android: high priority so the push is not deferred while the
@@ -78,6 +86,18 @@ public sealed class FirebaseMessagingClient : IFcmClient
         try
         {
             var response = await messaging.SendEachForMulticastAsync(message, ct);
+
+            // A failed token used to be reported only as "false", so a wrong project, a missing
+            // permission or a bad token left no trace anywhere. Log the provider's own reason.
+            for (var i = 0; i < response.Responses.Count; i++)
+            {
+                var failed = response.Responses[i];
+                if (failed.IsSuccess) continue;
+                var code = (failed.Exception as FirebaseMessagingException)?.MessagingErrorCode?.ToString() ?? "Unknown";
+                _logger.LogWarning(
+                    "FCM rejected token #{Index} ({Code}): {Reason}", i, code, failed.Exception?.Message);
+            }
+
             return tokens.Select((_, i) =>
             {
                 if (i >= response.Responses.Count)

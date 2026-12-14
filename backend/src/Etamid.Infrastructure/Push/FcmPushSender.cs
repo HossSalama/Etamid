@@ -30,7 +30,11 @@ public sealed class FcmPushSender(
                 .Select(d => d.DeviceToken)
                 .ToListAsync(ct);
             if (tokens.Count == 0)
+            {
+                logger.LogInformation(
+                    "No active device registered for user {UserId}; push skipped (the phone must call POST /devices as that user).", userId);
                 return PushSendOutcome.NoDevices;
+            }
 
             // The notification being pushed is already committed and unread,
             // so the count includes it: the iOS badge shows the true unread
