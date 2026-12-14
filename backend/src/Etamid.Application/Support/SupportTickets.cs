@@ -3,6 +3,7 @@ using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Common.Models;
 using Etamid.Application.Deals.Services;
+using Etamid.Application.Disputes;
 using Etamid.Domain.Deals;
 using Etamid.Domain.Files;
 using Etamid.Domain.Support;
@@ -25,14 +26,15 @@ public static class SupportErrors
 // ---------- DTOs ----------
 
 public sealed record SupportTicketSummaryDto(
-    long Id, string Number, string Subject, string Status, DateTime CreatedAt, DateTime? ClosedAt,
-    DateTime? LastMessageAt);
+    long Id, string Number, string Subject, string Status, string StatusText, bool IsDispute,
+    DateTime CreatedAt, DateTime? ClosedAt, DateTime? LastMessageAt);
 
 public sealed record SupportTicketMessageDto(
     long Id, string SenderType, string SenderName, string Message, string? FileUrl, DateTime CreatedAt);
 
 public sealed record SupportTicketDetailDto(
-    long Id, string Number, string Subject, string Status, long? DealId, string? DealTitle,
+    long Id, string Number, string Subject, string Status, string StatusText, bool IsDispute,
+    long? DealId, string? DealTitle,
     string UserName, string? AssignedAdminName, DateTime CreatedAt, DateTime? ClosedAt,
     IReadOnlyList<SupportTicketMessageDto> Messages);
 
@@ -40,6 +42,40 @@ public sealed record SupportTicketDetailDto(
 
 public static class TicketMapper
 {
+    // The client sees two states only (Dec 2026): open and closed. InReview is an
+    // internal marker (an admin picked the ticket up) and reads as open outside.
+    public static string StatusCode(TicketStatus status)
+        => status == TicketStatus.Closed ? "closed" : "open";
+
+    public static string StatusText(TicketStatus status)
+        => status == TicketStatus.Closed
+            ? LanguageHelper.Pick("مغلق", "Closed")
+            : LanguageHelper.Pick("مفتوح", "Open");
+
+    // A dispute auto-ticket carries the dispute number in its subject
+    // ("نزاع DSP-000143: ..." / "Dispute DSP-000143: ..."); that marker is how
+    // the ticket is told apart from a normal support ticket.
+    public static bool IsDispute(SupportTicket ticket)
+        => ticket.Subject.Contains("DSP-", StringComparison.Ordinal);
+
+    // A dispute ticket shows the dispute's own status text (قيد المراجعة /
+    // بانتظار معلومات / ...), not the ticket's open/closed; a normal ticket
+    // shows مفتوح/مغلق. The status code stays open/closed either way.
+    public static async Task<string> StatusTextAsync(
+        IApplicationDbContext db, SupportTicket ticket, CancellationToken ct)
+    {
+        if (IsDispute(ticket) && ticket.DealId is { } dealId)
+        {
+            var disputeStatus = await db.Disputes.AsNoTracking()
+                .Where(d => d.DealId == dealId)
+                .Select(d => (Etamid.Domain.Disputes.DisputeStatus?)d.Status)
+                .FirstOrDefaultAsync(ct);
+            if (disputeStatus is { } status)
+                return DisputeMapper.StatusText(status);
+        }
+        return StatusText(ticket.Status);
+    }
+
     public static async Task<SupportTicketSummaryDto> SummaryAsync(
         IApplicationDbContext db, SupportTicket ticket, CancellationToken ct)
     {
@@ -47,7 +83,8 @@ public static class TicketMapper
             .Where(m => m.TicketId == ticket.Id)
             .MaxAsync(m => (DateTime?)m.CreatedAt, ct);
         return new SupportTicketSummaryDto(ticket.Id, ticket.Number, ticket.Subject,
-            ApiNames.Of(ticket.Status), ticket.CreatedAt, ticket.ClosedAt, lastMessageAt);
+            StatusCode(ticket.Status), await StatusTextAsync(db, ticket, ct), IsDispute(ticket),
+            ticket.CreatedAt, ticket.ClosedAt, lastMessageAt);
     }
 
     public static async Task<SupportTicketDetailDto> DetailAsync(
@@ -96,7 +133,8 @@ public static class TicketMapper
         }).ToList();
 
         return new SupportTicketDetailDto(ticket.Id, ticket.Number, ticket.Subject,
-            ApiNames.Of(ticket.Status), ticket.DealId, dealTitle, owner ?? string.Empty,
+            StatusCode(ticket.Status), await StatusTextAsync(db, ticket, ct), IsDispute(ticket),
+            ticket.DealId, dealTitle, owner ?? string.Empty,
             assignedAdmin, ticket.CreatedAt, ticket.ClosedAt, messageDtos);
     }
 

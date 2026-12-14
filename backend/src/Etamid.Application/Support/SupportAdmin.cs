@@ -17,7 +17,8 @@ namespace Etamid.Application.Support;
 // ---------- Admin DTOs ----------
 
 public sealed record AdminSupportTicketSummaryDto(
-    long Id, string Number, string Subject, string Status, string UserName, string? AssignedAdminName,
+    long Id, string Number, string Subject, string Status, string StatusText, bool IsDispute,
+    string UserName, string? AssignedAdminName,
     DateTime CreatedAt, DateTime? ClosedAt, DateTime? LastMessageAt);
 
 // ---------- GET /admin/support/tickets ----------
@@ -62,7 +63,8 @@ public sealed class ListSupportTicketsHandler(IApplicationDbContext db, AdminAcc
         {
             var summary = await TicketMapper.SummaryAsync(db, ticket, ct);
             items.Add(new AdminSupportTicketSummaryDto(ticket.Id, ticket.Number, ticket.Subject,
-                summary.Status, users.GetValueOrDefault(ticket.UserId, string.Empty),
+                summary.Status, summary.StatusText, summary.IsDispute,
+                users.GetValueOrDefault(ticket.UserId, string.Empty),
                 ticket.AssignedAdminId is { } id ? admins.GetValueOrDefault(id) : null,
                 ticket.CreatedAt, ticket.ClosedAt, summary.LastMessageAt));
         }

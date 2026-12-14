@@ -216,7 +216,7 @@ public class SupportTicketTests(EtamidFactory factory) : IClassFixture<EtamidFac
         var assign = await Post(admin.Client, $"/api/v1/admin/support/tickets/{ticketId}/assign",
             new { adminId = admin.AdminId });
         assign.StatusCode.Should().Be(HttpStatusCode.OK, await assign.Content.ReadAsStringAsync());
-        (await Data(assign)).GetProperty("status").GetString().Should().Be("in_review");
+        (await Data(assign)).GetProperty("status").GetString().Should().Be("open");
 
         var reply = await Post(admin.Client, $"/api/v1/admin/support/tickets/{ticketId}/messages",
             new { message = "We are looking into it." });
@@ -237,7 +237,7 @@ public class SupportTicketTests(EtamidFactory factory) : IClassFixture<EtamidFac
         messages[1].GetProperty("senderType").GetString().Should().Be("admin");
         messages[1].GetProperty("senderName").GetString().Should().NotBeNullOrEmpty();
         messages[2].GetProperty("senderType").GetString().Should().Be("user");
-        detail.GetProperty("status").GetString().Should().Be("in_review");
+        detail.GetProperty("status").GetString().Should().Be("open");
     }
 
     [Fact]
