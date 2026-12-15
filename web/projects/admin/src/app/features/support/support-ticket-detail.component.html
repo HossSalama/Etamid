@@ -13,7 +13,7 @@
   <div class="admin-card" style="margin-bottom:1rem">
     <div class="admin-card-header">
       <h3 class="admin-card-title">{{ ticket()!.subject }}</h3>
-      <span [class]="statusBadge(ticket()!.status)">{{ statusLabel(ticket()!.status) }}</span>
+      <span [class]="statusBadge(ticket()!.status, ticket()!.isDispute)">{{ ticket()!.statusText }}</span>
     </div>
     <div class="admin-card-body">
       <div class="info-row"><span class="info-row-label">{{ lang.t('sup_col_number') }}</span><span class="info-row-value">{{ ticket()!.number }}</span></div>
@@ -29,17 +29,88 @@
     </div>
   </div>
 
-  <!-- Messages thread (same shape as the dispute thread) -->
+  <div class="admin-card" style="margin-bottom:1rem">
+    <div class="admin-card-header">
+      <h3 class="admin-card-title">{{ lang.t('sup_ticket_details') }}</h3>
+      @if (ticket()!.isDispute) {
+        <span class="badge badge-info">{{ lang.t('sup_dispute') }}</span>
+      }
+    </div>
+    <div class="admin-card-body">
+      <div class="info-row"><span class="info-row-label">{{ lang.t('sup_col_subject') }}</span><span class="info-row-value">{{ ticket()!.ticketDetails.subject }}</span></div>
+      <div class="info-row"><span class="info-row-label">{{ lang.t('sup_owner') }}</span><span class="info-row-value">{{ ticket()!.ticketDetails.createdByName }}</span></div>
+      <div class="info-row"><span class="info-row-label">{{ lang.t('sup_col_created') }}</span><span class="info-row-value">{{ formatDate(ticket()!.ticketDetails.createdAt) }}</span></div>
+      <p class="ticket-message-body" style="margin-top:0.75rem">{{ ticket()!.ticketDetails.message }}</p>
+    </div>
+  </div>
+
+  @if (ticket()!.isDispute && ticket()!.disputeDetails; as dispute) {
+    <div class="admin-card" style="margin-bottom:1rem">
+      <div class="admin-card-header">
+        <h3 class="admin-card-title">{{ lang.t('sup_dispute_details') }} <span dir="ltr">{{ dispute.number }}</span></h3>
+        <span class="badge badge-info">{{ dispute.statusText }}</span>
+      </div>
+      <div class="admin-card-body">
+        <div class="info-row"><span class="info-row-label">{{ lang.t('sup_reason') }}</span><span class="info-row-value">{{ dispute.reason }}</span></div>
+        <div class="info-row"><span class="info-row-label">{{ lang.t('sup_problem_details') }}</span><span class="info-row-value">{{ dispute.problemDetails }}</span></div>
+        <div class="info-row"><span class="info-row-label">{{ lang.t('sup_opened_by') }}</span><span class="info-row-value">{{ dispute.openedByName ?? '—' }}</span></div>
+        <div class="info-row"><span class="info-row-label">{{ lang.t('sup_against') }}</span><span class="info-row-value">{{ dispute.againstName ?? '—' }}</span></div>
+        @if (dispute.dealAmount !== null) {
+          <div class="info-row"><span class="info-row-label">{{ lang.t('sup_amount') }}</span><span class="info-row-value">{{ dispute.dealAmount }} {{ dispute.dealCurrency }}</span></div>
+        }
+        @if (dispute.files.length) {
+          <h4>{{ lang.t('sup_files') }}</h4>
+          <div class="files-list">
+            @for (file of dispute.files; track file.url ?? file.fileName) {
+              <span class="attachment-chip">
+                📎
+                @if (file.url) {
+                  <a [href]="file.url" target="_blank" rel="noopener">{{ file.fileName }} ↗</a>
+                } @else {
+                  <span>{{ file.fileName }}</span>
+                }
+              </span>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  @if (ticket()!.reply; as reply) {
+    <div class="admin-card" style="margin-bottom:1rem">
+      <div class="admin-card-header">
+        <h3 class="admin-card-title">{{ lang.t('sup_admin_reply') }}</h3>
+      </div>
+      <div class="admin-card-body">
+        <div class="ticket-message-head">
+          <strong class="sender-name">{{ reply.adminName || lang.t('sup_sender_admin') }}</strong>
+          <small class="message-time">{{ formatDate(reply.createdAt) }}</small>
+        </div>
+        @if (reply.adminReply) {
+          <p class="ticket-message-body">{{ reply.adminReply }}</p>
+        }
+        @if (reply.fileUrl) {
+          <div class="attachment-chip">
+            📎
+            <a [href]="reply.fileUrl" target="_blank" rel="noopener">{{ lang.t('sup_attachment') }} ↗</a>
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  <!-- Remaining messages thread -->
   <div class="admin-card" style="margin-bottom:1rem">
     <div class="admin-card-header">
       <h3 class="admin-card-title">{{ lang.t('sup_messages') }}</h3>
     </div>
     <div class="admin-card-body">
-      @if (!(ticket()!.messages?.length)) {
+      @if (!visibleMessages().length) {
         <p style="color:#6b7280;font-size:0.9rem">{{ lang.t('sup_no_messages') }}</p>
       } @else {
         <div class="messages-list">
-          @for (message of ticket()!.messages; track message.id) {
+          @for (message of visibleMessages(); track message.id) {
             <article class="ticket-message-item">
               <div class="ticket-message-head">
                 <strong class="sender-name">{{ message.senderName || lang.t('sup_sender_' + message.senderType) }}</strong>

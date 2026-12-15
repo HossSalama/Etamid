@@ -291,6 +291,16 @@ export class AdminLanguageService {
       sup_closed_note:      'هذا الطلب مغلق. لا يمكن الرد عليه أو إغلاقه مرة أخرى.',
       sup_attachment:       'المرفق',
       sup_empty:            'لا توجد طلبات دعم.',
+      sup_dispute:          'نزاع',
+      sup_ticket_details:   'تفاصيل الطلب',
+      sup_dispute_details:  'تفاصيل النزاع',
+      sup_reason:           'السبب',
+      sup_problem_details:  'تفاصيل المشكلة',
+      sup_files:            'الملفات',
+      sup_admin_reply:      'رد المشرف',
+      sup_opened_by:        'فتحه',
+      sup_against:          'ضد',
+      sup_amount:           'المبلغ',
 
       // Admins
       adm_title:            'إدارة المشرفين',
@@ -711,6 +721,16 @@ export class AdminLanguageService {
       sup_closed_note:      'This ticket is closed. It cannot be replied to or closed again.',
       sup_attachment:       'Attachment',
       sup_empty:            'No support tickets found.',
+      sup_dispute:          'Dispute',
+      sup_ticket_details:   'Ticket details',
+      sup_dispute_details:  'Dispute details',
+      sup_reason:           'Reason',
+      sup_problem_details:  'Problem details',
+      sup_files:            'Files',
+      sup_admin_reply:      'Admin reply',
+      sup_opened_by:        'Opened by',
+      sup_against:          'Against',
+      sup_amount:           'Amount',
 
       // Admins
       adm_title:            'Admin Management',

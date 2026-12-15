@@ -48,3 +48,9 @@
   color: #eb5757;
 }
 .attachment-chip a { color: inherit; font-weight: 700; }
+
+.files-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

@@ -99,22 +99,28 @@ export class SupportTicketDetailComponent implements OnInit {
     return this.ticket()?.status === 'closed';
   }
 
-  protected statusBadge(status: string): string {
-    switch (status) {
-      case 'open':      return 'badge badge-warning';
-      case 'in_review': return 'badge badge-info';
-      case 'closed':    return 'badge badge-neutral';
-      default: return 'badge badge-neutral';
-    }
+  protected statusBadge(status: string, isDispute = false): string {
+    if (status === 'closed') return 'badge badge-neutral';
+    return isDispute ? 'badge badge-info' : 'badge badge-warning';
   }
 
-  protected statusLabel(status: string): string {
-    switch (status) {
-      case 'open':      return this.lang.t('sup_status_open');
-      case 'in_review': return this.lang.t('sup_status_in_review');
-      case 'closed':    return this.lang.t('sup_status_closed');
-      default: return status;
-    }
+  // ticketDetails carries the opening message and reply carries the latest
+  // admin reply, so the thread below shows only the remaining messages.
+  protected visibleMessages() {
+    const ticket = this.ticket();
+    if (!ticket) return [];
+    let openingShown = false;
+    return ticket.messages.filter((message) => {
+      const isOpeningMessage = !openingShown
+        && message.senderType === 'user'
+        && message.message === ticket.ticketDetails.message;
+      if (isOpeningMessage) openingShown = true;
+      const isReply = !!ticket.reply
+        && message.senderType === 'admin'
+        && message.message === ticket.reply.adminReply
+        && message.createdAt === ticket.reply.createdAt;
+      return !isOpeningMessage && !isReply;
+    });
   }
 
   protected formatDate(dt: string | null | undefined): string {

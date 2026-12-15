@@ -60,22 +60,9 @@ export class SupportTicketsComponent implements OnInit {
 
   protected goPage(p: number): void { this.page.set(p); this.load(); }
 
-  protected statusBadge(status: string): string {
-    switch (status) {
-      case 'open':      return 'badge badge-warning';
-      case 'in_review': return 'badge badge-info';
-      case 'closed':    return 'badge badge-neutral';
-      default: return 'badge badge-neutral';
-    }
-  }
-
-  protected statusLabel(status: string): string {
-    switch (status) {
-      case 'open':      return this.lang.t('sup_status_open');
-      case 'in_review': return this.lang.t('sup_status_in_review');
-      case 'closed':    return this.lang.t('sup_status_closed');
-      default: return status;
-    }
+  protected statusBadge(status: string, isDispute = false): string {
+    if (status === 'closed') return 'badge badge-neutral';
+    return isDispute ? 'badge badge-info' : 'badge badge-warning';
   }
 
   protected filterLabel(f: TicketFilter): string {

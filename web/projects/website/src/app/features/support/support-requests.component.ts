@@ -35,8 +35,7 @@ import {
 //   language keys, and those switch by themselves.
 //
 // NOT shown: the design's "تم الرد" pill — the list endpoint has no
-// "who replied last" field, so pills are only Open / In review / Closed
-// (tickets) and Under review / Waiting for info / Closed (disputes).
+// "who replied last" field, ticket pills use the API statusText and Under review / Waiting for info / Closed (disputes).
 type RequestTab = 'all' | 'open' | 'closed';
 
 interface RequestItem {
@@ -45,6 +44,8 @@ interface RequestItem {
   number: string;
   title: string;
   status: string;
+  statusText?: string;
+  isDispute?: boolean;
   createdAt: string;
   dealId?: number;
   openedByName?: string | null;
@@ -76,7 +77,7 @@ interface RequestItem {
           <section class="figma-card">
             <div class="detail-head">
               <span class="detail-number" dir="ltr">{{ ticket.number }}</span>
-              <span class="pill {{ pillClassFor('ticket', ticket.status) }}">{{ pillLabelFor('ticket', ticket.status) }}</span>
+              <span class="pill {{ pillClassFor('ticket', ticket.status, ticket.isDispute) }}">{{ ticket.statusText }}</span>
             </div>
             <h2 class="detail-title">{{ ticket.subject }}</h2>
             <p class="detail-date">{{ formatDate(ticket.createdAt) }}</p>
@@ -86,12 +87,69 @@ interface RequestItem {
           </section>
 
           <section class="figma-card">
+            <h3 class="card-section-title">{{ lang.t('support_requests_ticket_details') }}</h3>
+            <p class="detail-title">{{ ticket.ticketDetails.subject }}</p>
+            <p class="message-body">{{ ticket.ticketDetails.message }}</p>
+            <p class="detail-date">{{ ticket.ticketDetails.createdByName }} · {{ formatDateTime(ticket.ticketDetails.createdAt) }}</p>
+          </section>
+
+          @if (ticket.isDispute && ticket.disputeDetails; as dispute) {
+            <section class="figma-card">
+              <div class="detail-head">
+                <h3 class="card-section-title">{{ lang.t('support_requests_dispute_details') }}</h3>
+                <span class="pill pill-blue">{{ dispute.statusText }}</span>
+              </div>
+              <p class="detail-number" dir="ltr">{{ dispute.number }}</p>
+              <p class="message-body"><strong>{{ lang.t('dispute_reason') }}:</strong> {{ dispute.reason }}</p>
+              <p class="message-body"><strong>{{ lang.t('open_dispute_details') }}:</strong> {{ dispute.problemDetails }}</p>
+              <p class="detail-date">{{ lang.t('dispute_opened_by') }} {{ dispute.openedByName ?? '—' }} · {{ lang.t('dispute_against') }} {{ dispute.againstName ?? '—' }}</p>
+              @if (dispute.dealAmount !== null) {
+                <p class="detail-date">{{ lang.t('deal_amount') }}: {{ dispute.dealAmount }} {{ dispute.dealCurrency }}</p>
+              }
+              @if (dispute.files.length) {
+                <h4 class="card-section-title">{{ lang.t('support_requests_files') }}</h4>
+                <div class="files-list">
+                  @for (file of dispute.files; track file.url ?? file.fileName) {
+                    <span class="attachment-chip">
+                      📎
+                      @if (file.url) {
+                        <a [href]="file.url" target="_blank" rel="noopener">{{ file.fileName }} ↗</a>
+                      } @else {
+                        <span>{{ file.fileName }}</span>
+                      }
+                    </span>
+                  }
+                </div>
+              }
+            </section>
+          }
+
+          @if (ticket.reply; as reply) {
+            <section class="figma-card">
+              <h3 class="card-section-title">{{ lang.t('support_requests_admin_reply') }}</h3>
+              <div class="message-head">
+                <strong class="sender-name">{{ reply.adminName || lang.t('support_requests_sender_admin') }}</strong>
+                <small class="message-time">{{ formatDateTime(reply.createdAt) }}</small>
+              </div>
+              @if (reply.adminReply) {
+                <p class="message-body">{{ reply.adminReply }}</p>
+              }
+              @if (reply.fileUrl) {
+                <div class="attachment-chip">
+                  📎
+                  <a [href]="reply.fileUrl" target="_blank" rel="noopener">{{ lang.t('support_requests_attachment') }} ↗</a>
+                </div>
+              }
+            </section>
+          }
+
+          <section class="figma-card">
             <h3 class="card-section-title">💬 {{ lang.t('support_requests_messages') }}</h3>
-            @if (!ticket.messages.length) {
+            @if (!visibleMessages(ticket).length) {
               <p class="page-note">{{ lang.t('support_requests_no_messages') }}</p>
             }
             <div class="messages-list">
-              @for (message of ticket.messages; track message.id) {
+              @for (message of visibleMessages(ticket); track message.id) {
                 <article class="message-item">
                   <div class="message-head">
                     <strong class="sender-name">{{ message.senderName || lang.t('support_requests_sender_' + message.senderType) }}</strong>
@@ -179,7 +237,7 @@ interface RequestItem {
                     <span class="request-title">{{ item.title }}</span>
                     <span class="request-meta"><span dir="ltr">{{ item.number }}</span> · {{ formatDate(item.createdAt) }} · {{ requestMetaSuffix(item) }}</span>
                   </span>
-                  <span class="pill {{ pillClassFor(item.kind, item.status) }}">{{ pillLabelFor(item.kind, item.status) }}</span>
+                  <span class="pill {{ pillClassFor(item.kind, item.status, item.isDispute) }}">{{ item.kind === 'ticket' ? item.statusText : pillLabelFor(item.kind, item.status) }}</span>
                 </button>
               } @else {
                 <a class="request-card" [routerLink]="['/deals', item.dealId, 'dispute']">
@@ -535,6 +593,12 @@ interface RequestItem {
       white-space: pre-wrap;
     }
 
+    .files-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
     .attachment-chip {
       display: inline-flex;
       align-items: center;
@@ -644,6 +708,8 @@ export class SupportRequestsComponent {
             number: t.number,
             title: t.subject,
             status: t.status,
+            statusText: t.statusText,
+            isDispute: t.isDispute,
             createdAt: t.createdAt,
           }));
           const disputeItems: RequestItem[] = (
@@ -687,7 +753,11 @@ export class SupportRequestsComponent {
   // same Name the API resolves when it builds the list). If the profile
   // name is unknown, only the kind is shown.
   protected requestMetaSuffix(item: RequestItem): string {
-    if (item.kind === 'ticket') return this.lang.t('support_requests_ticket');
+    if (item.kind === 'ticket') {
+      return item.isDispute
+        ? this.lang.t('support_requests_dispute')
+        : this.lang.t('support_requests_ticket');
+    }
     const me = this.myName();
     const direction = !me
       ? ''
@@ -699,7 +769,6 @@ export class SupportRequestsComponent {
 
   protected pillLabelFor(kind: 'ticket' | 'dispute', status: string): string {
     if (kind === 'ticket') {
-      if (status === 'in_review') return this.lang.t('support_requests_in_review');
       if (status === 'closed') return this.lang.t('support_requests_closed_pill');
       return this.lang.t('support_requests_open_pill');
     }
@@ -708,15 +777,31 @@ export class SupportRequestsComponent {
     return this.lang.t('support_requests_closed_pill');
   }
 
-  protected pillClassFor(kind: 'ticket' | 'dispute', status: string): string {
+  protected pillClassFor(kind: 'ticket' | 'dispute', status: string, isDispute = false): string {
     if (kind === 'ticket') {
-      if (status === 'in_review') return 'pill-blue';
       if (status === 'closed') return 'pill-gray';
-      return 'pill-green';
+      return isDispute ? 'pill-blue' : 'pill-green';
     }
     if (status === 'under_review') return 'pill-blue';
     if (status === 'awaiting_info') return 'pill-amber';
     return 'pill-gray';
+  }
+
+  // ticketDetails carries the opening message and reply carries the latest
+  // admin reply, so the thread below shows only the remaining messages.
+  protected visibleMessages(ticket: SupportTicketDetail) {
+    let openingShown = false;
+    return ticket.messages.filter((message) => {
+      const isOpeningMessage = !openingShown
+        && message.senderType === 'user'
+        && message.message === ticket.ticketDetails.message;
+      if (isOpeningMessage) openingShown = true;
+      const isReply = !!ticket.reply
+        && message.senderType === 'admin'
+        && message.message === ticket.reply.adminReply
+        && message.createdAt === ticket.reply.createdAt;
+      return !isOpeningMessage && !isReply;
+    });
   }
 
   // The design shows "02 May 2026" — English month names, Latin digits.

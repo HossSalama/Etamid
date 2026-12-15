@@ -42,9 +42,14 @@
           @for (item of items(); track item.id) {
             <tr>
               <td>{{ item.number }}</td>
-              <td>{{ item.subject }}</td>
+              <td>
+                {{ item.subject }}
+                @if (item.isDispute) {
+                  <span class="badge badge-info">{{ lang.t('sup_dispute') }}</span>
+                }
+              </td>
               <td>{{ item.userName }}</td>
-              <td><span [class]="statusBadge(item.status)">{{ statusLabel(item.status) }}</span></td>
+              <td><span [class]="statusBadge(item.status, item.isDispute)">{{ item.statusText }}</span></td>
               <td>{{ item.assignedAdminName ?? '—' }}</td>
               <td><small>{{ formatDate(item.createdAt) }}</small></td>
               <td><small>{{ formatDate(item.lastMessageAt) }}</small></td>

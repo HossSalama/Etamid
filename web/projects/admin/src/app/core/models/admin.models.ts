@@ -226,7 +226,9 @@ export interface SupportTicketSummary {
   id: number;
   number: string;
   subject: string;
-  status: 'open' | 'in_review' | 'closed';
+  status: 'open' | 'closed';
+  statusText: string;
+  isDispute: boolean;
   userName: string;
   assignedAdminName: string | null;
   createdAt: string;
@@ -234,18 +236,71 @@ export interface SupportTicketSummary {
   lastMessageAt: string | null;
 }
 
+export interface TicketDetails {
+  subject: string;
+  message: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface DisputeFile {
+  type: string;
+  url: string | null;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface DisputeDetails {
+  id: number;
+  number: string;
+  reasonId: number;
+  reason: string;
+  reasonNameAr: string | null;
+  reasonNameEn: string | null;
+  problemDetails: string;
+  files: DisputeFile[];
+  openedById: number;
+  openedByName: string | null;
+  againstUserId: number;
+  againstName: string | null;
+  dealId: number;
+  dealTitle: string | null;
+  dealAmount: number | null;
+  dealCurrency: string | null;
+  status: string;
+  statusText: string;
+  resolution: string;
+  resolutionNote: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface TicketReply {
+  adminReply: string;
+  adminName: string | null;
+  fileUrl: string | null;
+  createdAt: string;
+}
+
 /** Support ticket detail from GET /api/v1/admin/support/tickets/{id} */
 export interface SupportTicketDetail {
   id: number;
   number: string;
   subject: string;
-  status: 'open' | 'in_review' | 'closed';
+  status: 'open' | 'closed';
+  statusText: string;
+  isDispute: boolean;
   dealId: number | null;
   dealTitle: string | null;
   userName: string;
   assignedAdminName: string | null;
   createdAt: string;
   closedAt: string | null;
+  ticketDetails: TicketDetails;
+  disputeDetails: DisputeDetails | null;
+  reply: TicketReply | null;
   messages: SupportTicketMessage[];
 }
 
