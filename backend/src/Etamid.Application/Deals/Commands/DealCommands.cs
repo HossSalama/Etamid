@@ -5,6 +5,7 @@ using Etamid.Application.Deals.Services;
 using Etamid.Application.Disputes;
 using Etamid.Application.Identity.Validation;
 using Etamid.Application.Notifications;
+using Etamid.Application.Support;
 using Etamid.Domain.Deals;
 using Etamid.Domain.Disputes;
 using Etamid.Domain.Files;
@@ -246,7 +247,7 @@ public sealed class OpenDisputeValidator : AbstractValidator<OpenDisputeCommand>
     }
 }
 
-public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser currentUser, IClock clock, NotificationService notifications)
+public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser currentUser, IClock clock, NotificationService notifications, IFileUrlResolver fileUrls)
     : IRequestHandler<OpenDisputeCommand, Result<DisputeDto>>
 {
     public async Task<Result<DisputeDto>> Handle(OpenDisputeCommand r, CancellationToken ct)
@@ -385,6 +386,9 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
         // detail endpoint already returns: the reason names come from the
         // dispute_reason lookup row, already loaded above for validation
         // (no second query needed — the row was fetched to validate reasonId).
-        return new DisputeDto(dispute.Id, dispute.Number, deal.Id, ApiNames.Of(dispute.Status), DisputeMapper.StatusText(dispute.Status), dispute.CreatedAt, reason.NameAr, reason.NameEn);
+        var disputeFiles = files.Select(f => new DisputeFileDto(
+            TicketMapper.FileType(f), fileUrls.Resolve(f),
+            f.FileName, f.ContentType, f.SizeBytes, f.CreatedAt)).ToList();
+        return new DisputeDto(dispute.Id, dispute.Number, deal.Id, ApiNames.Of(dispute.Status), DisputeMapper.StatusText(dispute.Status), dispute.CreatedAt, reason.NameAr, reason.NameEn, disputeFiles);
     }
 }

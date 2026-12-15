@@ -32,10 +32,28 @@ public sealed record SupportTicketSummaryDto(
 public sealed record SupportTicketMessageDto(
     long Id, string SenderType, string SenderName, string Message, string? FileUrl, DateTime CreatedAt);
 
+public sealed record TicketDetailsDto(
+    string Subject, string Message, string CreatedByName, DateTime CreatedAt);
+
+public sealed record DisputeFileDto(
+    string Type, string? Url, string FileName, string ContentType, long SizeBytes, DateTime CreatedAt);
+
+public sealed record DisputeDetailsDto(
+    long Id, string Number, long ReasonId, string Reason, string? ReasonNameAr, string? ReasonNameEn,
+    string ProblemDetails, IReadOnlyList<DisputeFileDto> Files,
+    long OpenedById, string? OpenedByName, long AgainstUserId, string? AgainstName,
+    long DealId, string? DealTitle, decimal? DealAmount, string? DealCurrency,
+    string Status, string StatusText, string Resolution, string? ResolutionNote,
+    DateTime CreatedAt, DateTime? ResolvedAt);
+
+public sealed record TicketReplyDto(
+    string AdminReply, string? AdminName, string? FileUrl, DateTime CreatedAt);
+
 public sealed record SupportTicketDetailDto(
     long Id, string Number, string Subject, string Status, string StatusText, bool IsDispute,
     long? DealId, string? DealTitle,
     string UserName, string? AssignedAdminName, DateTime CreatedAt, DateTime? ClosedAt,
+    TicketDetailsDto TicketDetails, DisputeDetailsDto? DisputeDetails, TicketReplyDto? Reply,
     IReadOnlyList<SupportTicketMessageDto> Messages);
 
 // ---------- Mapper ----------
@@ -57,6 +75,12 @@ public static class TicketMapper
     // the ticket is told apart from a normal support ticket.
     public static bool IsDispute(SupportTicket ticket)
         => ticket.Subject.Contains("DSP-", StringComparison.Ordinal);
+
+    public static string FileType(StoredFile file)
+        => file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ? "image"
+            : file.ContentType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)
+                || file.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "pdf"
+            : "file";
 
     // A dispute ticket shows the dispute's own status text (قيد المراجعة /
     // بانتظار معلومات / ...), not the ticket's open/closed; a normal ticket
@@ -132,10 +156,74 @@ public static class TicketMapper
                 m.Message, file is null ? null : files?.Resolve(file), m.CreatedAt);
         }).ToList();
 
+        var ticketDetails = new TicketDetailsDto(
+            ticket.Subject, ticket.Message, owner ?? string.Empty, ticket.CreatedAt);
+
+        // One reply only (Dec 2026): the latest admin message, named reply.
+        var lastAdmin = messages.LastOrDefault(m => m.SenderType == TicketSenderType.Admin);
+        TicketReplyDto? reply = null;
+        if (lastAdmin is not null)
+        {
+            var replyFile = lastAdmin.FileId is { } rfId ? fileMap.GetValueOrDefault(rfId) : null;
+            reply = new TicketReplyDto(lastAdmin.Message,
+                admins.GetValueOrDefault(lastAdmin.SenderAdminId ?? 0),
+                replyFile is null ? null : files?.Resolve(replyFile), lastAdmin.CreatedAt);
+        }
+
+        DisputeDetailsDto? disputeDetails = null;
+        if (IsDispute(ticket) && ticket.DealId is { } dId)
+        {
+            var dispute = await db.Disputes.AsNoTracking()
+                .FirstOrDefaultAsync(d => d.DealId == dId, ct);
+            if (dispute is not null)
+            {
+                var reason = await db.Lookups.AsNoTracking()
+                    .Where(l => l.Id == dispute.ReasonId)
+                    .Select(l => new { l.NameAr, l.NameEn }).FirstOrDefaultAsync(ct);
+                var deal = await db.Deals.AsNoTracking()
+                    .Where(d => d.Id == dId)
+                    .Select(d => new { d.Title, d.Amount, d.Currency }).FirstOrDefaultAsync(ct);
+                var partyIds = new[] { dispute.OpenedById, dispute.AgainstUserId };
+                var partyNames = await db.Users.AsNoTracking()
+                    .Where(u => partyIds.Contains(u.Id))
+                    .ToDictionaryAsync(u => u.Id, u => u.Name, ct);
+                // Evidence files: the opener's and the admin's, never the other party's.
+                var attachments = await db.DisputeAttachments.AsNoTracking()
+                    .Where(a => a.DisputeId == dispute.Id
+                        && (a.UploadedByUserId == dispute.OpenedById || a.UploadedByUserId == null))
+                    .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).ToListAsync(ct);
+                var attFileIds = attachments.Select(a => a.FileId).Distinct().ToList();
+                var attFiles = attFileIds.Count == 0
+                    ? new Dictionary<long, StoredFile>()
+                    : await db.Files.AsNoTracking().Where(f => attFileIds.Contains(f.Id))
+                        .ToDictionaryAsync(f => f.Id, ct);
+                var disputeFiles = attachments
+                    .Where(a => attFiles.ContainsKey(a.FileId))
+                    .Select(a =>
+                    {
+                        var f = attFiles[a.FileId];
+                        return new DisputeFileDto(FileType(f), files?.Resolve(f),
+                            f.FileName, f.ContentType, f.SizeBytes, a.CreatedAt);
+                    }).ToList();
+                disputeDetails = new DisputeDetailsDto(
+                    dispute.Id, dispute.Number, dispute.ReasonId,
+                    reason is null ? string.Empty : LanguageHelper.Pick(reason.NameAr, reason.NameEn),
+                    reason?.NameAr, reason?.NameEn,
+                    dispute.Details, disputeFiles,
+                    dispute.OpenedById, partyNames.GetValueOrDefault(dispute.OpenedById),
+                    dispute.AgainstUserId, partyNames.GetValueOrDefault(dispute.AgainstUserId),
+                    dispute.DealId, deal?.Title, deal?.Amount, deal?.Currency,
+                    ApiNames.Of(dispute.Status), DisputeMapper.StatusText(dispute.Status),
+                    ApiNames.Of(dispute.Resolution), dispute.ResolutionNote,
+                    dispute.CreatedAt, dispute.ResolvedAt);
+            }
+        }
+
         return new SupportTicketDetailDto(ticket.Id, ticket.Number, ticket.Subject,
             StatusCode(ticket.Status), await StatusTextAsync(db, ticket, ct), IsDispute(ticket),
             ticket.DealId, dealTitle, owner ?? string.Empty,
-            assignedAdmin, ticket.CreatedAt, ticket.ClosedAt, messageDtos);
+            assignedAdmin, ticket.CreatedAt, ticket.ClosedAt,
+            ticketDetails, disputeDetails, reply, messageDtos);
     }
 
     /// <summary>
