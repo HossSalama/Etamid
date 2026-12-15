@@ -5,6 +5,7 @@ using Etamid.Application.Common.Models;
 using Etamid.Application.Deals.Services;
 using Etamid.Application.Disputes;
 using Etamid.Domain.Deals;
+using Etamid.Domain.Disputes;
 using Etamid.Domain.Files;
 using Etamid.Domain.Support;
 using Etamid.SharedKernel;
@@ -216,6 +217,43 @@ public static class TicketMapper
                     ApiNames.Of(dispute.Status), DisputeMapper.StatusText(dispute.Status),
                     ApiNames.Of(dispute.Resolution), dispute.ResolutionNote,
                     dispute.CreatedAt, dispute.ResolvedAt);
+
+                // The admin answers a dispute from the dispute page, so that
+                // reply lives in DisputeMessages rather than the ticket thread.
+                // Surface the latest visible admin reply in the same reply
+                // object; internal notes never leave the admin side. If the
+                // ticket thread has a newer admin reply, that one stays.
+                var lastDisputeAdmin = await db.DisputeMessages.AsNoTracking()
+                    .Where(m => m.DisputeId == dispute.Id
+                        && m.SenderType == DisputeSenderType.Admin
+                        && !m.IsInternalNote)
+                    .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id)
+                    .FirstOrDefaultAsync(ct);
+                if (lastDisputeAdmin is not null
+                    && (reply is null || lastDisputeAdmin.CreatedAt >= reply.CreatedAt))
+                {
+                    var disputeAdminName = lastDisputeAdmin.SenderAdminId is { } disputeAdminId
+                        ? admins.GetValueOrDefault(disputeAdminId)
+                            ?? await db.AdminUsers.AsNoTracking()
+                                .Where(a => a.Id == disputeAdminId)
+                                .Select(a => a.Name)
+                                .FirstOrDefaultAsync(ct)
+                        : null;
+                    var replyAttachment = await db.DisputeAttachments.AsNoTracking()
+                        .Where(a => a.MessageId == lastDisputeAdmin.Id)
+                        .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id)
+                        .FirstOrDefaultAsync(ct);
+                    var disputeReplyFile = replyAttachment is null
+                        ? null
+                        : attFiles.GetValueOrDefault(replyAttachment.FileId)
+                            ?? await db.Files.AsNoTracking()
+                                .FirstOrDefaultAsync(f => f.Id == replyAttachment.FileId, ct);
+                    reply = new TicketReplyDto(
+                        lastDisputeAdmin.Message ?? string.Empty,
+                        disputeAdminName,
+                        disputeReplyFile is null ? null : files?.Resolve(disputeReplyFile),
+                        lastDisputeAdmin.CreatedAt);
+                }
             }
         }
 

@@ -747,6 +747,45 @@ public class DisputeTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     }
 
     [Fact]
+    public async Task Dispute_ticket_reply_comes_from_latest_visible_admin_dispute_message()
+    {
+        var buyer = await NewUser();
+        var seller = await NewUser();
+        var dealId = await InspectionDeal(buyer, seller);
+        var disputeId = await OpenDispute(buyer, dealId);
+        var admin = await AdminTestKit.CreateAsync(factory,
+            "admin.disputes.view", "admin.disputes.decide", "admin.support.manage");
+
+        var ticket = TicketWithSubject(await MyTickets(buyer, "open"), $"DSP-{dealId:D6}");
+        var ticketId = ticket.GetProperty("id").GetInt64();
+        (await TicketDetail(buyer, ticketId)).GetProperty("reply").ValueKind
+            .Should().Be(JsonValueKind.Null);
+
+        var visible = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/messages",
+            new { message = "We are reviewing your dispute.", isInternalNote = false });
+        visible.StatusCode.Should().Be(HttpStatusCode.Created, await visible.Content.ReadAsStringAsync());
+
+        var internalNote = await Post(admin.Client, $"/api/v1/admin/disputes/{disputeId}/messages",
+            new { message = "Internal only.", isInternalNote = true });
+        internalNote.StatusCode.Should().Be(HttpStatusCode.Created, await internalNote.Content.ReadAsStringAsync());
+
+        var detail = await TicketDetail(buyer, ticketId);
+        detail.GetProperty("isDispute").GetBoolean().Should().BeTrue();
+        var reply = detail.GetProperty("reply");
+        reply.GetProperty("adminReply").GetString().Should().Be("We are reviewing your dispute.");
+        reply.GetProperty("adminName").GetString().Should().NotBeNullOrEmpty();
+        reply.GetProperty("fileUrl").ValueKind.Should().Be(JsonValueKind.Null);
+        reply.GetProperty("createdAt").GetString().Should().NotBeNullOrEmpty();
+
+        // A newer reply written in the ticket thread remains the one reply.
+        var ticketReply = await Post(admin.Client, $"/api/v1/admin/support/tickets/{ticketId}/messages",
+            new { message = "Latest ticket reply." });
+        ticketReply.StatusCode.Should().Be(HttpStatusCode.Created, await ticketReply.Content.ReadAsStringAsync());
+        (await TicketDetail(buyer, ticketId)).GetProperty("reply")
+            .GetProperty("adminReply").GetString().Should().Be("Latest ticket reply.");
+    }
+
+    [Fact]
     public async Task Dispute_after_completion_keeps_deal_completed_and_opens_a_support_ticket()
     {
         var buyer = await NewUser();

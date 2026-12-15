@@ -238,6 +238,10 @@ public class SupportTicketTests(EtamidFactory factory) : IClassFixture<EtamidFac
         messages[1].GetProperty("senderName").GetString().Should().NotBeNullOrEmpty();
         messages[2].GetProperty("senderType").GetString().Should().Be("user");
         detail.GetProperty("status").GetString().Should().Be("open");
+        detail.GetProperty("isDispute").GetBoolean().Should().BeFalse();
+        detail.GetProperty("disputeDetails").ValueKind.Should().Be(JsonValueKind.Null);
+        detail.GetProperty("reply").GetProperty("adminReply").GetString()
+            .Should().Be("We are looking into it.");
     }
 
     [Fact]
