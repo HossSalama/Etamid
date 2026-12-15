@@ -65,6 +65,7 @@
   "ACCOUNT_DELETED": "Account deleted.",
   "PROFILE_UPDATED": "Profile updated.",
   "LANGUAGE_UPDATED": "Language updated.",
+  "TEST_PUSH_DONE": "Test push attempted.",
   "DEVICE_REGISTERED": "Device registered.",
   "DEVICE_REMOVED": "Device removed.",
   "TOO_LONG": "The value is too long.",

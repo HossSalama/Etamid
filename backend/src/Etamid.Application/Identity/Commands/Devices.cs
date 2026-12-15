@@ -1,5 +1,6 @@
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
+using Etamid.Application.Notifications;
 using Etamid.Domain.Identity;
 using Etamid.SharedKernel;
 using FluentValidation;
@@ -70,5 +71,30 @@ public sealed class UnregisterDeviceHandler(IApplicationDbContext db, ICurrentUs
             await db.SaveChangesAsync(ct);
         }
         return Result.Success();
+    }
+}
+
+/// <summary>
+/// Self-test for push: sends a test notification to the caller's own active devices and reports the outcome,
+/// so "is FCM wired?" and "is my phone registered?" can be answered without reading server logs.
+/// Disabled = FCM is not switched on or the service-account file is missing; NoDevices = this user has no
+/// active device (POST /devices was not called as this user, or the user logged out); Failed = FCM rejected
+/// it (the reason is in the server log); Sent = at least one device accepted it.
+/// </summary>
+public sealed record SendTestPushCommand : IRequest<Result<TestPushResultDto>>;
+
+public sealed record TestPushResultDto(string Outcome, int ActiveDevices);
+
+public sealed class SendTestPushHandler(IApplicationDbContext db, ICurrentUser currentUser, IPushNotificationSender push)
+    : IRequestHandler<SendTestPushCommand, Result<TestPushResultDto>>
+{
+    public async Task<Result<TestPushResultDto>> Handle(SendTestPushCommand r, CancellationToken ct)
+    {
+        if (currentUser.UserId is not { } userId) return CommonErrors.Unauthorized;
+
+        var devices = await db.Devices.AsNoTracking().CountAsync(d => d.UserId == userId && d.IsActive, ct);
+        var outcome = await push.SendAsync(userId, "اعتمد", "إشعار تجريبي",
+            new Dictionary<string, string> { ["type"] = "test" }, ct);
+        return new TestPushResultDto(outcome.ToString(), devices);
     }
 }

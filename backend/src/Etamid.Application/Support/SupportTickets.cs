@@ -89,6 +89,9 @@ public static class TicketMapper
     public static async Task<string> StatusTextAsync(
         IApplicationDbContext db, SupportTicket ticket, CancellationToken ct)
     {
+        // A closed ticket reads closed even when its dispute is still open.
+        if (ticket.Status == TicketStatus.Closed)
+            return StatusText(ticket.Status);
         if (IsDispute(ticket) && ticket.DealId is { } dealId)
         {
             var disputeStatus = await db.Disputes.AsNoTracking()

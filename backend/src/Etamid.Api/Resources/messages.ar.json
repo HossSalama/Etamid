@@ -65,6 +65,7 @@
   "ACCOUNT_DELETED": "تم حذف الحساب.",
   "PROFILE_UPDATED": "تم تحديث الملف الشخصي.",
   "LANGUAGE_UPDATED": "تم تغيير اللغة.",
+  "TEST_PUSH_DONE": "تم تنفيذ الإشعار التجريبي.",
   "DEVICE_REGISTERED": "تم تسجيل الجهاز.",
   "DEVICE_REMOVED": "تم إزالة الجهاز.",
   "TOO_LONG": "القيمة طويلة جداً.",
