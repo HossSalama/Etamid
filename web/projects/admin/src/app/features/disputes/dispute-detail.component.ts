@@ -6,7 +6,7 @@ import { forkJoin } from 'rxjs';
 import { AdminApiService } from '../../core/services/admin-api.service';
 import { AdminAuthService } from '../../core/services/admin-auth.service';
 import { AdminLanguageService } from '../../core/services/admin-language.service';
-import { Dispute } from '../../core/models/admin.models';
+import { Dispute, DisputeAttachment } from '../../core/models/admin.models';
 
 @Component({
   selector: 'app-dispute-detail',
@@ -37,11 +37,6 @@ export class DisputeDetailComponent implements OnInit {
   protected sendDocsLoading = signal(false);
   protected sendDocsError   = signal('');
 
-  // Message the parties (visible to both; internal note = admins only).
-  protected msgText      = signal('');
-  protected msgInternal  = signal(false);
-  protected msgLoading   = signal(false);
-  protected msgError     = signal('');
 
   // Admin decision (13 Dec 2026): refunded / back to inspection, confirmed
   // in a modal before anything is sent.
@@ -85,7 +80,7 @@ export class DisputeDetailComponent implements OnInit {
   protected closeReqInfo(): void { this.showReqInfo.set(false); this.reqLoading.set(false); }
 
   protected submitReqInfo(): void {
-    if (this.reqLoading() || !this.reqDeadline()) return;
+    if (this.reqLoading() || !this.reqDeadline() || this.adminReply()) return;
     this.reqLoading.set(true); this.reqError.set('');
     this.api.requestDisputeInfo(this.dispute()!.id, { note: this.reqNote().trim() || undefined, deadlineDays: this.reqDeadline() }).subscribe({
       next: (res) => {
@@ -130,22 +125,6 @@ export class DisputeDetailComponent implements OnInit {
     });
   }
 
-  protected submitMessage(): void {
-    if (this.msgLoading() || !this.msgText().trim()) return;
-    this.msgLoading.set(true); this.msgError.set('');
-    this.api.postDisputeMessage(this.dispute()!.id, {
-      message: this.msgText().trim(),
-      isInternalNote: this.msgInternal(),
-    }).subscribe({
-      next: (res) => {
-        this.msgLoading.set(false);
-        if (res.success) { this.msgText.set(''); this.msgInternal.set(false); this.load(); }
-        else this.msgError.set(res.message ?? this.lang.t('error_generic'));
-      },
-      error: (err: HttpErrorResponse) => { this.msgLoading.set(false); this.msgError.set(err.error?.message ?? this.lang.t('error_generic')); },
-    });
-  }
-
   protected openDecide(choice: 'refunded' | 'inspection'): void {
     this.decideChoice.set(choice); this.decideNote.set(''); this.decideError.set('');
   }
@@ -166,6 +145,37 @@ export class DisputeDetailComponent implements OnInit {
       },
       error: (err: HttpErrorResponse) => { this.decideLoading.set(false); this.decideError.set(err.error?.message ?? this.lang.t('error_generic')); },
     });
+  }
+
+
+  protected buyerAttachments(): DisputeAttachment[] {
+    const dispute = this.dispute();
+    if (!dispute) return [];
+    const adminAttachmentIds = new Set((dispute.messages ?? [])
+      .filter((m) => m.senderType === 'admin' && !m.isInternalNote)
+      .flatMap((m) => m.attachments.map((a) => a.id)));
+    const all = [...(dispute.attachments ?? []),
+      ...(dispute.messages ?? []).filter((m) => m.senderType !== 'admin').flatMap((m) => m.attachments)];
+    return [...new Map(all.filter((a) => !adminAttachmentIds.has(a.id)).map((a) => [a.id, a])).values()]
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
+  }
+
+  protected adminReply(): { adminReply: string; adminName: string | null; fileUrl: string | null; fileName: string | null; createdAt: string } | null {
+    const visible = [...(this.dispute()?.messages ?? [])]
+      .filter((m) => m.senderType === 'admin' && !m.isInternalNote)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
+    if (!visible.length) return null;
+    const latest = visible[0];
+    const textMessage = visible.find((m) => !!m.message?.trim());
+    const fileMessage = visible.find((m) => m.attachments.length > 0);
+    const file = fileMessage?.attachments[0] ?? null;
+    return {
+      adminReply: textMessage?.message ?? '',
+      adminName: (textMessage ?? latest).senderName,
+      fileUrl: file?.fileUrl ?? null,
+      fileName: file?.fileName ?? null,
+      createdAt: latest.createdAt,
+    };
   }
 
   protected back(): void { this.router.navigate(['/disputes']); }

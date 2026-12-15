@@ -102,9 +102,6 @@ export class SupportService {
   }
 
   // Reply to a ticket (message ≤ 1000 chars; the API refuses closed tickets).
-  postTicketMessage(id: number, message: string): Observable<ApiResponse<SupportTicketMessage>> {
-    return this.http.post<ApiResponse<SupportTicketMessage>>(`${this.baseUrl}/tickets/${id}/messages`, { message });
-  }
 
   // The user's own disputes (opened by me OR against me), newest first.
   // No status filter here: the API takes a single enum value and the "open"
@@ -123,11 +120,9 @@ export interface SupportTicketSummary {
   id: number;
   number: string;
   subject: string;
-  status: string;
+  status: 'open' | 'closed';
   statusText: string;
   isDispute: boolean;
-  userName: string;
-  assignedAdminName: string | null;
   createdAt: string;
   closedAt: string | null;
   lastMessageAt: string | null;
@@ -184,10 +179,10 @@ export interface TicketReply {
 // One message of GET /api/v1/support/tickets/{id}. senderType: 'user' | 'admin'.
 export interface SupportTicketMessage {
   id: number;
-  senderType: string;
+  senderType: 'user' | 'admin';
   senderName: string;
   message: string;
-  fileUrl?: string | null;
+  fileUrl: string | null;
   createdAt: string;
 }
 
@@ -195,7 +190,7 @@ export interface SupportTicketDetail {
   id: number;
   number: string;
   subject: string;
-  status: string;
+  status: 'open' | 'closed';
   statusText: string;
   isDispute: boolean;
   dealId: number | null;

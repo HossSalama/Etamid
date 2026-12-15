@@ -1,5 +1,5 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { forkJoin } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   DealsService,
@@ -16,13 +16,13 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 @Component({
   selector: 'app-dispute-page',
   standalone: true,
-  imports: [FormsModule, RouterLink, AppHeaderComponent, BottomNavComponent],
+  imports: [RouterLink, AppHeaderComponent, BottomNavComponent],
   template: `
     <div class="app-screen dispute-page">
       <app-header
         [title]="lang.t('dispute_title')"
         [subtitle]="dispute() ? (dispute()!.number + ' · ' + dispute()!.dealTitle) : ''"
-        [badge]="dispute() ? lang.t('dispute_status_' + dispute()!.status) : ''"
+        [badge]="dispute()?.statusText ?? ''"
         [badgeType]="dispute()?.status === 'closed' ? 'success' : 'warning'"
         backUrl="/home?tab=deals"
       />
@@ -90,7 +90,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
             @if (dispute()!.status === 'closed' || dispute()!.status === 'resolved_buyer' || dispute()!.status === 'resolved_seller') {
               <div class="dispute-decision-box">
                 <strong>⚖️ {{ lang.t('dispute_decision') }}:</strong>
-                <span>{{ lang.t('dispute_status_' + dispute()!.status) }}</span>
+                <span>{{ dispute()!.statusText }}</span>
                 @if (dispute()!.resolutionNote) {
                   <p class="decision-note">{{ dispute()!.resolutionNote }}</p>
                 }
@@ -110,63 +110,45 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
             }
           </section>
 
-          <!-- Messages Thread: with the admin only (16 Nov 2026) -->
           <section class="app-card dispute-card">
-            <h2 class="card-title">💬 {{ lang.t('dispute_messages') }}</h2>
-            <p style="color: #6b7280; font-size: 0.9rem;">{{ lang.t('dispute_admin_only_hint') }}</p>
-            @if (!dispute()!.messages.length) {
-              <p style="color: #6b7280; font-size: 0.9rem;">{{ lang.t('dispute_no_messages') }}</p>
-            }
-            <div class="messages-list">
-              @for (message of dispute()!.messages; track message.id) {
-                <article class="dispute-message-item">
-                  <div class="dispute-message-head">
-                    <strong class="sender-name">{{ message.senderName ?? lang.t('dispute_sender_' + message.senderType) }}</strong>
-                    <span class="badge badge-neutral">{{ lang.t('dispute_sender_' + message.senderType) }}</span>
-                    <small class="message-time">🕒 {{ formatDate(message.createdAt) }}</small>
-                  </div>
-                  @if (message.message) {
-                    <p class="dispute-message-body">{{ message.message }}</p>
-                  }
-                  @for (attachment of message.attachments; track attachment.id) {
-                    <div class="attachment-chip">
-                      📎
-                      <a [href]="attachment.fileUrl ?? undefined" target="_blank" rel="noopener">
-                        {{ attachment.fileName }} ↗
-                      </a>
-                    </div>
-                  }
-                </article>
-              }
-            </div>
-
-            @if (dispute()!.availableActions.includes('send_message')) {
-              <div class="dispute-send-box">
-                <textarea
-                  [(ngModel)]="messageText"
-                  rows="3"
-                  maxlength="1000"
-                  class="dispute-textarea"
-                  [placeholder]="lang.t('dispute_message_placeholder')"
-                ></textarea>
-                <div class="dispute-send-actions">
-                  <label class="btn btn-sm btn-outline-gray file-attach-label">
-                    📎 {{ lang.t('dispute_attach') }}
-                    <input type="file" class="visually-hidden" (change)="onMessageFile($event)" />
-                  </label>
-                  @if (messageFileName()) {
-                    <span class="badge badge-neutral">{{ messageFileName() }}</span>
-                  }
-                  <button
-                    type="button"
-                    class="btn btn-black"
-                    (click)="sendMessage()"
-                    [disabled]="isSending() || (!messageText.trim() && !messageFile)"
-                  >
-                    {{ lang.t('dispute_send') }}
-                  </button>
-                </div>
+            <h2 class="card-title">{{ lang.t('dispute_attachments') }}</h2>
+            @if (!buyerAttachments().length) {
+              <p style="color: #6b7280; font-size: 0.9rem;">{{ lang.t('dispute_no_attachments') }}</p>
+            } @else {
+              <div class="files-list">
+                @for (attachment of buyerAttachments(); track attachment.id) {
+                  <span class="attachment-chip">📎
+                    @if (attachment.fileUrl) { <a [href]="attachment.fileUrl" target="_blank" rel="noopener">{{ attachment.fileName }} ↗</a> }
+                    @else { <span>{{ attachment.fileName }}</span> }
+                    <small>{{ formatDate(attachment.createdAt) }}</small>
+                  </span>
+                }
               </div>
+            }
+            @if (canUploadAttachments()) {
+              <div class="dispute-upload">
+                <label class="btn btn-black file-attach-label">
+                  {{ isUploading() ? lang.t('dispute_uploading_files') : lang.t('dispute_upload_files') }}
+                  <input type="file" accept="image/*,.pdf" multiple class="visually-hidden" [disabled]="isUploading()" (change)="onAttachmentsSelected($event)" />
+                </label>
+                <small>{{ lang.t('dispute_upload_files_hint') }}</small>
+              </div>
+            }
+          </section>
+
+          <section class="app-card dispute-card">
+            <h2 class="card-title">{{ lang.t('dispute_admin_reply') }}</h2>
+            @if (adminReply(); as reply) {
+              <div class="dispute-message-head">
+                <strong class="sender-name">{{ reply.adminName || lang.t('dispute_sender_admin') }}</strong>
+                <small class="message-time">{{ formatDate(reply.createdAt) }}</small>
+              </div>
+              @if (reply.adminReply) { <p class="dispute-message-body">{{ reply.adminReply }}</p> }
+              @if (reply.fileUrl) {
+                <div class="attachment-chip">📎 <a [href]="reply.fileUrl" target="_blank" rel="noopener">{{ reply.fileName || lang.t('support_requests_attachment') }} ↗</a></div>
+              }
+            } @else {
+              <p style="color: #6b7280; font-size: 0.9rem;">{{ lang.t('dispute_no_admin_reply') }}</p>
             }
           </section>
 
@@ -236,6 +218,8 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       margin: 0.35rem 0 0;
       font-size: 0.85rem;
     }
+    .files-list { display:flex; flex-wrap:wrap; gap:0.5rem; }
+    .dispute-upload { display:flex; flex-direction:column; gap:0.5rem; align-items:flex-start; }
     .messages-list {
       display: flex;
       flex-direction: column;
@@ -348,13 +332,10 @@ export class DisputePageComponent implements OnInit {
 
   readonly dispute = signal<DisputeDetail | null>(null);
   readonly isLoading = signal(true);
-  readonly isSending = signal(false);
+  readonly isUploading = signal(false);
   readonly isClosing = signal(false);
   readonly error = signal<string | null>(null);
-  readonly messageFileName = signal<string | null>(null);
 
-  messageText = '';
-  messageFile: File | null = null;
 
   private dealId = 0;
 
@@ -389,50 +370,66 @@ export class DisputePageComponent implements OnInit {
     });
   }
 
-  onMessageFile(event: Event): void {
-    const target = event.target as HTMLInputElement;
-    const file = target.files?.[0] ?? null;
-    this.messageFile = file;
-    this.messageFileName.set(file?.name ?? null);
+  buyerAttachments() {
+    const dispute = this.dispute();
+    if (!dispute) return [];
+    const adminAttachmentIds = new Set(dispute.messages
+      .filter((m) => m.senderType === 'admin' && !m.isInternalNote)
+      .flatMap((m) => m.attachments.map((a) => a.id)));
+    const all = [...dispute.attachments,
+      ...dispute.messages.filter((m) => m.senderType !== 'admin').flatMap((m) => m.attachments)];
+    return [...new Map(all.filter((a) => !adminAttachmentIds.has(a.id)).map((a) => [a.id, a])).values()]
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
   }
 
-  sendMessage(): void {
-    const text = this.messageText.trim();
-    if (!text && !this.messageFile) return;
-    this.isSending.set(true);
-    this.error.set(null);
-
-    const sendWithFileId = (fileId: string | null) => {
-      this.dealsApi.sendDisputeMessage(this.dealId, text, fileId ?? undefined).subscribe({
-        next: (response) => {
-          this.isSending.set(false);
-          if (!response.success) {
-            this.error.set(this.errorKey(response));
-            return;
-          }
-          this.messageText = '';
-          this.messageFile = null;
-          this.messageFileName.set(null);
-          this.load();
-        },
-        error: (err: unknown) => {
-          this.isSending.set(false);
-          this.error.set(this.errorKey(err));
-        },
-      });
+  adminReply() {
+    const visible = [...(this.dispute()?.messages ?? [])]
+      .filter((m) => m.senderType === 'admin' && !m.isInternalNote)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
+    if (!visible.length) return null;
+    const latest = visible[0];
+    const textMessage = visible.find((m) => !!m.message?.trim());
+    const file = visible.find((m) => m.attachments.length > 0)?.attachments[0] ?? null;
+    return {
+      adminReply: textMessage?.message ?? '',
+      adminName: (textMessage ?? latest).senderName,
+      fileUrl: file?.fileUrl ?? null,
+      fileName: file?.fileName ?? null,
+      createdAt: latest.createdAt,
     };
+  }
 
-    if (this.messageFile) {
-      this.dealsApi.uploadDisputeFile(this.messageFile).subscribe({
-        next: (uploadRes) => sendWithFileId(uploadRes.data?.fileId ?? null),
-        error: (err: unknown) => {
-          this.isSending.set(false);
-          this.error.set(this.errorKey(err));
-        },
-      });
-    } else {
-      sendWithFileId(null);
-    }
+  canUploadAttachments(): boolean {
+    const dispute = this.dispute();
+    return !!dispute && dispute.role === 'buyer' && dispute.status === 'awaiting_info';
+  }
+
+  onAttachmentsSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []).slice(0, 5);
+    input.value = '';
+    if (!files.length || !this.canUploadAttachments() || this.isUploading()) return;
+    this.isUploading.set(true);
+    this.error.set(null);
+    forkJoin(files.map((file) => this.dealsApi.uploadDisputeFile(file))).subscribe({
+      next: (uploads) => {
+        const fileIds = uploads.map((res) => res.success ? res.data?.fileId : null).filter((id): id is string => !!id);
+        if (fileIds.length !== files.length) {
+          this.isUploading.set(false);
+          this.error.set('dispute_error');
+          return;
+        }
+        forkJoin(fileIds.map((fileId) => this.dealsApi.addDisputeAttachment(this.dealId, fileId))).subscribe({
+          next: (results) => {
+            this.isUploading.set(false);
+            if (results.every((res) => res.success)) this.load();
+            else this.error.set('dispute_error');
+          },
+          error: (err: unknown) => { this.isUploading.set(false); this.error.set(this.errorKey(err)); },
+        });
+      },
+      error: (err: unknown) => { this.isUploading.set(false); this.error.set(this.errorKey(err)); },
+    });
   }
 
   /** The parties agreed between themselves: the buyer closes the dispute and

@@ -7,7 +7,7 @@ import { AdminLanguageService } from '../../core/services/admin-language.service
 import { ApiMeta } from '../../core/models/api-response.model';
 import { SupportTicketSummary } from '../../core/models/admin.models';
 
-type TicketFilter = 'all' | 'open' | 'in_review' | 'closed';
+type TicketFilter = 'all' | 'open' | 'closed';
 
 @Component({
   selector: 'app-support-tickets',
@@ -27,7 +27,7 @@ export class SupportTicketsComponent implements OnInit {
   protected page    = signal(1);
   protected filter  = signal<TicketFilter>('all');
 
-  protected readonly filters: TicketFilter[] = ['all', 'open', 'in_review', 'closed'];
+  protected readonly filters: TicketFilter[] = ['all', 'open', 'closed'];
 
   protected readonly canView = this.auth.hasPermission('admin.support.manage');
 
@@ -69,7 +69,6 @@ export class SupportTicketsComponent implements OnInit {
     switch (f) {
       case 'all':       return this.lang.t('sup_filter_all');
       case 'open':      return this.lang.t('sup_filter_open');
-      case 'in_review': return this.lang.t('sup_filter_in_review');
       case 'closed':    return this.lang.t('sup_filter_closed');
     }
   }

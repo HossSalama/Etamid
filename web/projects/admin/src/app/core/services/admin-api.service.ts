@@ -249,15 +249,6 @@ export class AdminApiService {
     );
   }
 
-  postDisputeMessage(
-    disputeId: number,
-    body: { message: string; isInternalNote?: boolean },
-  ): Observable<ApiResponse<unknown>> {
-    return this.http.post<ApiResponse<unknown>>(
-      `/api/v1/admin/disputes/${disputeId}/messages`,
-      body,
-    );
-  }
 
   // ── Support tickets (operator — /api/v1/admin paths) ───────────────────────
 

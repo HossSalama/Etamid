@@ -155,6 +155,7 @@ export interface Dispute {
   openedByUserId: number;
   againstUserId: number;
   status: 'under_review' | 'awaiting_info' | 'resolved_buyer' | 'resolved_seller' | 'closed';
+  statusText?: string;
   resolution: 'RefundBuyer' | 'ReleaseSeller' | 'Partial' | null;
   sellerPercent: number | null;
   reason: string | null;

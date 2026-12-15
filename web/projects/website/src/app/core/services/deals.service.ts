@@ -488,6 +488,7 @@ export interface DisputeDetail {
   dealAmount: number;
   dealCurrency: string;
   status: string;
+  statusText: string;
   resolution: string;
   resolutionNote: string | null;
   details: string;
@@ -595,11 +596,12 @@ export class DealsService {
     return this.http.post<ApiResponse<{ fileId: string; url: string }>>(`${this.baseUrl}/uploads`, formData);
   }
 
-  sendDisputeMessage(dealId: number, message: string, filePublicId?: string): Observable<ApiResponse<DisputeMessage>> {
-    return this.http.post<ApiResponse<DisputeMessage>>(`${this.baseUrl}/deals/${dealId}/dispute/messages`, {
-      message,
-      ...(filePublicId ? { filePublicId } : {}),
-    });
+
+  addDisputeAttachment(dealId: number, filePublicId: string): Observable<ApiResponse<DisputeAttachment>> {
+    return this.http.post<ApiResponse<DisputeAttachment>>(
+      `${this.baseUrl}/deals/${dealId}/dispute/attachments`,
+      { filePublicId },
+    );
   }
 
   rateDeal(id: number, stars: number, comment?: string): Observable<ApiResponse<unknown>> {

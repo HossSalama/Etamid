@@ -13,7 +13,7 @@
   <div class="admin-card" style="margin-bottom:1rem">
     <div class="admin-card-header">
       <h3 class="admin-card-title">{{ lang.t('dis_detail_title') }}</h3>
-      <span [class]="statusBadge(dispute()!.status)">{{ statusLabel(dispute()!.status) }}</span>
+      <span [class]="statusBadge(dispute()!.status)">{{ dispute()!.statusText || statusLabel(dispute()!.status) }}</span>
     </div>
     <div class="admin-card-body">
       <div class="info-row"><span class="info-row-label">{{ lang.t('dis_col_deal') }}</span><span class="info-row-value">#{{ dispute()!.dealId }}</span></div>
@@ -41,64 +41,48 @@
     </div>
   </div>
 
-  <!-- Messages thread (same shape as the user-facing dispute page) -->
   <div class="admin-card" style="margin-bottom:1rem">
-    <div class="admin-card-header">
-      <h3 class="admin-card-title">{{ lang.t('dis_messages') }}</h3>
-    </div>
+    <div class="admin-card-header"><h3 class="admin-card-title">{{ lang.t('dis_buyer_attachments') }}</h3></div>
     <div class="admin-card-body">
-      @if (!(dispute()!.messages?.length)) {
-        <p style="color:#6b7280;font-size:0.9rem">{{ lang.t('dis_no_messages') }}</p>
+      @if (!buyerAttachments().length) {
+        <p style="color:#6b7280;font-size:0.9rem;margin:0">{{ lang.t('dis_no_attachments') }}</p>
       } @else {
-        <div class="messages-list">
-          @for (message of dispute()!.messages; track message.id) {
-            <article class="dispute-message-item">
-              <div class="dispute-message-head">
-                <strong class="sender-name">{{ message.senderName ?? lang.t('dis_sender_' + message.senderType) }}</strong>
-                <span class="badge badge-neutral">{{ lang.t('dis_sender_' + message.senderType) }}</span>
-                <small class="message-time">{{ formatDate(message.createdAt) }}</small>
-              </div>
-              @if (message.message) {
-                <p class="dispute-message-body">{{ message.message }}</p>
-              }
-              @for (attachment of message.attachments; track attachment.id) {
-                <div class="attachment-chip">
-                  📎
-                  <a [href]="attachment.fileUrl ?? undefined" target="_blank" rel="noopener">{{ attachment.fileName }} ↗</a>
-                </div>
-              }
-            </article>
+        <div class="files-list">
+          @for (attachment of buyerAttachments(); track attachment.id) {
+            <span class="attachment-chip">📎
+              @if (attachment.fileUrl) { <a [href]="attachment.fileUrl" target="_blank" rel="noopener">{{ attachment.fileName }} ↗</a> }
+              @else { <span>{{ attachment.fileName }}</span> }
+              <small>{{ formatDate(attachment.createdAt) }}</small>
+            </span>
           }
         </div>
       }
     </div>
   </div>
 
-  <!-- Message the parties (visible to both parties; internal note = admins only) -->
-  @if (canOperate && !isResolved()) {
-    <div class="admin-card" style="margin-bottom:1rem">
-      <div class="admin-card-header"><h3 class="admin-card-title">{{ lang.t('dis_message') }}</h3></div>
-      <div class="admin-card-body" style="display:flex;flex-direction:column;gap:0.75rem">
-        <textarea class="form-control" [(ngModel)]="msgText" rows="3" [placeholder]="lang.t('dis_message_ph')"></textarea>
-        <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.9rem">
-          <input type="checkbox" [(ngModel)]="msgInternal" /> {{ lang.t('dis_internal_note') }}
-        </label>
-        @if (msgError()) { <div class="auth-error">{{ msgError() }}</div> }
-        <div>
-          <button class="btn btn-primary" (click)="submitMessage()" [disabled]="msgLoading() || !msgText().trim()">
-            @if (msgLoading()) { <span class="spinner spinner-sm"></span> }
-            {{ lang.t('dis_send_message') }}
-          </button>
+  <div class="admin-card" style="margin-bottom:1rem">
+    <div class="admin-card-header"><h3 class="admin-card-title">{{ lang.t('dis_admin_reply') }}</h3></div>
+    <div class="admin-card-body">
+      @if (adminReply(); as reply) {
+        <div class="dispute-message-head">
+          <strong class="sender-name">{{ reply.adminName || lang.t('dis_sender_admin') }}</strong>
+          <small class="message-time">{{ formatDate(reply.createdAt) }}</small>
         </div>
-      </div>
+        @if (reply.adminReply) { <p class="dispute-message-body">{{ reply.adminReply }}</p> }
+        @if (reply.fileUrl) {
+          <div class="attachment-chip">📎 <a [href]="reply.fileUrl" target="_blank" rel="noopener">{{ reply.fileName || lang.t('sup_attachment') }} ↗</a></div>
+        }
+      } @else {
+        <p style="color:#6b7280;font-size:0.9rem;margin:0">{{ lang.t('dis_no_admin_reply') }}</p>
+      }
     </div>
-  }
+  </div>
 
   @if (canOperate && !isResolved()) {
     <div class="admin-card">
       <div class="admin-card-header"><h3 class="admin-card-title">{{ lang.t('actions') }}</h3></div>
       <div class="admin-card-body" style="display:flex;gap:0.75rem;flex-wrap:wrap">
-        <button class="btn btn-secondary" (click)="openReqInfo()">{{ lang.t('dis_request_info') }}</button>
+        @if (!adminReply()) { <button class="btn btn-secondary" (click)="openReqInfo()">{{ lang.t('dis_request_info') }}</button> }
         <button class="btn btn-secondary" (click)="openSendDocs()">{{ lang.t('dis_send_documents') }}</button>
         <button class="btn btn-primary" (click)="openDecide('refunded')">{{ lang.t('dis_decide_refunded') }}</button>
         <button class="btn btn-primary" (click)="openDecide('inspection')">{{ lang.t('dis_decide_inspection') }}</button>

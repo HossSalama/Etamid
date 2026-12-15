@@ -37,6 +37,7 @@
 }
 .attachment-chip {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
   background: #fff;
@@ -53,4 +54,27 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.attachment-chip small { color: #6b7280; }
+
+.dispute-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.dispute-action-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 1rem;
+}
+.dispute-action-box h4 { margin: 0; }
+.selected-files {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  font-size: 0.9rem;
 }

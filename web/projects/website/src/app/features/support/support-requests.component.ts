@@ -3,7 +3,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { forkJoin } from 'rxjs';
+import { forkJoin, switchMap } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { LanguageService } from '../../core/services/language.service';
 import {
@@ -12,6 +12,7 @@ import {
   SupportTicketDetail,
   SupportTicketSummary,
 } from '../../core/services/support.service';
+import { DealsService } from '../../core/services/deals.service';
 
 // Support Requests (design: Support Requests.png) — the user's tickets and
 // disputes in one list, tabs الكل / مفتوحة / مغلقة.
@@ -77,12 +78,19 @@ interface RequestItem {
           <section class="figma-card">
             <div class="detail-head">
               <span class="detail-number" dir="ltr">{{ ticket.number }}</span>
+              @if (ticket.isDispute) {
+                <span class="pill pill-blue">{{ lang.t('support_requests_dispute') }}</span>
+              }
               <span class="pill {{ pillClassFor('ticket', ticket.status, ticket.isDispute) }}">{{ ticket.statusText }}</span>
             </div>
-            <h2 class="detail-title">{{ ticket.subject }}</h2>
-            <p class="detail-date">{{ formatDate(ticket.createdAt) }}</p>
             @if (ticket.dealTitle) {
               <p class="detail-deal">{{ ticket.dealTitle }}</p>
+            }
+            @if (ticket.assignedAdminName) {
+              <p class="detail-date">{{ lang.t('support_requests_assigned_admin') }}: {{ ticket.assignedAdminName }}</p>
+            }
+            @if (ticket.closedAt) {
+              <p class="detail-date">{{ lang.t('support_requests_closed_at') }}: {{ formatDateTime(ticket.closedAt) }}</p>
             }
           </section>
 
@@ -106,6 +114,15 @@ interface RequestItem {
               @if (dispute.dealAmount !== null) {
                 <p class="detail-date">{{ lang.t('deal_amount') }}: {{ dispute.dealAmount }} {{ dispute.dealCurrency }}</p>
               }
+              @if (dispute.resolution !== 'none') {
+                <p class="detail-date">{{ lang.t('support_requests_resolution') }}: {{ resolutionLabel(dispute.resolution) }}</p>
+              }
+              @if (dispute.resolutionNote) {
+                <p class="message-body"><strong>{{ lang.t('support_requests_resolution_note') }}:</strong> {{ dispute.resolutionNote }}</p>
+              }
+              @if (dispute.resolvedAt) {
+                <p class="detail-date">{{ lang.t('support_requests_resolved_at') }}: {{ formatDateTime(dispute.resolvedAt) }}</p>
+              }
               @if (dispute.files.length) {
                 <h4 class="card-section-title">{{ lang.t('support_requests_files') }}</h4>
                 <div class="files-list">
@@ -117,7 +134,20 @@ interface RequestItem {
                       } @else {
                         <span>{{ file.fileName }}</span>
                       }
+                      <small>{{ file.type }} · {{ formatFileSize(file.sizeBytes) }} · {{ formatDateTime(file.createdAt) }}</small>
                     </span>
+                  }
+                </div>
+              }
+              @if (canUploadDisputeFiles(ticket)) {
+                <div class="dispute-upload">
+                  <label class="btn-black upload-label">
+                    {{ uploadingFiles() ? lang.t('support_requests_uploading_files') : lang.t('support_requests_upload_dispute_files') }}
+                    <input type="file" accept="image/*,.pdf" multiple hidden [disabled]="uploadingFiles()" (change)="onDisputeFilesSelected($event, ticket)" />
+                  </label>
+                  <small class="detail-date">{{ lang.t('support_requests_upload_dispute_files_hint') }}</small>
+                  @if (uploadError()) {
+                    <p class="page-error" role="alert">{{ lang.t(uploadError()!) }}</p>
                   }
                 </div>
               }
@@ -141,61 +171,16 @@ interface RequestItem {
                 </div>
               }
             </section>
+          } @else {
+            <section class="figma-card">
+              <h3 class="card-section-title">{{ lang.t('support_requests_admin_reply') }}</h3>
+              <p class="page-note">{{ lang.t('support_requests_no_admin_reply') }}</p>
+            </section>
           }
 
-          <section class="figma-card">
-            <h3 class="card-section-title">💬 {{ lang.t('support_requests_messages') }}</h3>
-            @if (!visibleMessages(ticket).length) {
-              <p class="page-note">{{ lang.t('support_requests_no_messages') }}</p>
-            }
-            <div class="messages-list">
-              @for (message of visibleMessages(ticket); track message.id) {
-                <article class="message-item">
-                  <div class="message-head">
-                    <strong class="sender-name">{{ message.senderName || lang.t('support_requests_sender_' + message.senderType) }}</strong>
-                    <span class="badge">{{ lang.t('support_requests_sender_' + message.senderType) }}</span>
-                    <small class="message-time">{{ formatDateTime(message.createdAt) }}</small>
-                  </div>
-                  @if (message.message) {
-                    <p class="message-body">{{ message.message }}</p>
-                  }
-                  @if (message.fileUrl) {
-                    <div class="attachment-chip">
-                      📎
-                      <a [href]="message.fileUrl ?? undefined" target="_blank" rel="noopener">
-                        {{ lang.t('support_requests_attachment') }} ↗
-                      </a>
-                    </div>
-                  }
-                </article>
-              }
-            </div>
-
-            @if (actionError()) {
-              <p class="page-error" role="alert">{{ lang.t(actionError()!) }}</p>
-            }
-
-            @if (ticket.status === 'closed') {
-              <p class="closed-note">{{ lang.t('support_requests_closed_note') }}</p>
-            } @else {
-              <form class="reply-form" (submit)="onReplySubmit($event)">
-                <textarea
-                  name="message"
-                  rows="3"
-                  required
-                  maxlength="1000"
-                  [placeholder]="lang.t('support_requests_reply_placeholder')"
-                  (input)="onReplyInput($event)"
-                ></textarea>
-                <small class="counter" dir="ltr">({{ replyLength() }}/1000)</small>
-                <div class="reply-actions">
-                  <button type="submit" class="btn-black" [disabled]="sending() || replyLength() === 0">
-                    {{ sending() ? lang.t('support_requests_sending') : lang.t('support_requests_send') }}
-                  </button>
-                </div>
-              </form>
-            }
-          </section>
+          @if (ticket.status === 'closed') {
+            <section class="figma-card"><p class="closed-note">{{ lang.t('support_requests_closed_note') }}</p></section>
+          }
         }
       } @else {
         <!-- List -->
@@ -601,6 +586,7 @@ interface RequestItem {
 
     .attachment-chip {
       display: inline-flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.35rem;
       background: #fff;
@@ -612,6 +598,7 @@ interface RequestItem {
       color: #eb5757;
 
       a { color: inherit; font-weight: 700; }
+      small { color: #6b7280; }
     }
 
     .reply-form {
@@ -643,6 +630,18 @@ interface RequestItem {
       justify-content: flex-end;
     }
 
+    .dispute-upload {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+
+    .upload-label {
+      cursor: pointer;
+    }
+
     .closed-note {
       color: #5f6878;
       font-weight: 700;
@@ -655,12 +654,14 @@ interface RequestItem {
 export class SupportRequestsComponent {
   protected readonly lang = inject(LanguageService);
   private readonly support = inject(SupportService);
+  private readonly deals = inject(DealsService);
   private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
   // The logged-in profile name, for the dispute direction label below.
   // Declared after `auth`: field initializers run in declaration order.
   private readonly myName = computed(() => this.auth.currentUser()?.name ?? null);
+  private readonly myId = computed(() => this.auth.currentUser()?.id ?? null);
 
   protected readonly tab = signal<RequestTab>('all');
   protected readonly items = signal<RequestItem[]>([]);
@@ -669,9 +670,9 @@ export class SupportRequestsComponent {
 
   protected readonly selectedTicket = signal<SupportTicketDetail | null>(null);
   protected readonly detailLoading = signal(false);
-  protected readonly replyLength = signal(0);
-  protected readonly sending = signal(false);
   protected readonly actionError = signal<string | null>(null);
+  protected readonly uploadingFiles = signal(false);
+  protected readonly uploadError = signal<string | null>(null);
 
   // Refresh the list when coming back from a thread whose ticket was closed
   // (its status pill changed); replies do not change the list, so no reload.
@@ -712,9 +713,16 @@ export class SupportRequestsComponent {
             isDispute: t.isDispute,
             createdAt: t.createdAt,
           }));
+          const disputeTicketNumbers = new Set(
+            (tickets.success && tickets.data ? tickets.data : [])
+              .filter((t: SupportTicketSummary) => t.isDispute)
+              .map((t: SupportTicketSummary) => t.subject.match(/DSP-\d+/)?.[0])
+              .filter((number): number is string => !!number),
+          );
           const disputeItems: RequestItem[] = (
             disputes.success && disputes.data ? disputes.data : []
           )
+            .filter((d: MyDisputeSummary) => !disputeTicketNumbers.has(d.number))
             .filter((d: MyDisputeSummary) => this.disputeInTab(d.status, tab))
             .map((d: MyDisputeSummary) => ({
               kind: 'dispute' as const,
@@ -787,21 +795,59 @@ export class SupportRequestsComponent {
     return 'pill-gray';
   }
 
-  // ticketDetails carries the opening message and reply carries the latest
-  // admin reply, so the thread below shows only the remaining messages.
-  protected visibleMessages(ticket: SupportTicketDetail) {
-    let openingShown = false;
-    return ticket.messages.filter((message) => {
-      const isOpeningMessage = !openingShown
-        && message.senderType === 'user'
-        && message.message === ticket.ticketDetails.message;
-      if (isOpeningMessage) openingShown = true;
-      const isReply = !!ticket.reply
-        && message.senderType === 'admin'
-        && message.message === ticket.reply.adminReply
-        && message.createdAt === ticket.reply.createdAt;
-      return !isOpeningMessage && !isReply;
-    });
+  protected resolutionLabel(resolution: string): string {
+    const key = `dispute_resolution_${resolution}`;
+    const label = this.lang.t(key);
+    return label === key ? resolution : label;
+  }
+
+  protected formatFileSize(sizeBytes: number): string {
+    if (sizeBytes < 1024) return `${sizeBytes} B`;
+    if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`;
+    return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  protected canUploadDisputeFiles(ticket: SupportTicketDetail): boolean {
+    return ticket.status === 'open'
+      && ticket.isDispute
+      && !!ticket.disputeDetails
+      && ticket.dealId !== null
+      && ticket.disputeDetails.openedById === this.myId()
+      && ticket.disputeDetails.status === 'awaiting_info';
+  }
+
+  protected onDisputeFilesSelected(event: Event, ticket: SupportTicketDetail): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []).slice(0, 5);
+    input.value = '';
+    if (!files.length || ticket.dealId === null || this.uploadingFiles()) return;
+
+    this.uploadingFiles.set(true);
+    this.uploadError.set(null);
+    forkJoin(files.map((file) => this.deals.uploadDisputeFile(file)))
+      .pipe(
+        switchMap((uploads) => {
+          const fileIds = uploads
+            .map((res) => (res.success ? res.data?.fileId : null))
+            .filter((id): id is string => !!id);
+          if (fileIds.length !== files.length) throw new Error('upload failed');
+          return forkJoin(
+            fileIds.map((fileId) => this.deals.addDisputeAttachment(ticket.dealId!, fileId)),
+          );
+        }),
+        switchMap(() => this.support.getTicketDetail(ticket.id)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (res) => {
+          this.uploadingFiles.set(false);
+          if (res.success && res.data) this.selectedTicket.set(res.data);
+          else this.uploadError.set('support_requests_action_error');
+        },
+        error: () => {
+          this.uploadingFiles.set(false);
+          this.uploadError.set('support_requests_action_error');
+        },
+      });
   }
 
   // The design shows "02 May 2026" — English month names, Latin digits.
@@ -863,7 +909,6 @@ export class SupportRequestsComponent {
 
   protected backToList(): void {
     this.selectedTicket.set(null);
-    this.replyLength.set(0);
     this.actionError.set(null);
     if (this.needsRefresh) {
       this.needsRefresh = false;
@@ -871,34 +916,4 @@ export class SupportRequestsComponent {
     }
   }
 
-  protected onReplyInput(event: Event): void {
-    this.replyLength.set((event.target as HTMLTextAreaElement).value.length);
-  }
-
-  protected onReplySubmit(event: Event): void {
-    event.preventDefault();
-    const ticket = this.selectedTicket();
-    const form = event.target as HTMLFormElement;
-    if (!ticket || this.sending()) return;
-    const message = String(new FormData(form).get('message') ?? '').trim();
-    if (!message) return;
-    this.actionError.set(null);
-    this.sending.set(true);
-    this.support.postTicketMessage(ticket.id, message).subscribe({
-      next: (res) => {
-        this.sending.set(false);
-        if (res.success && res.data) {
-          this.selectedTicket.set({ ...ticket, messages: [...ticket.messages, res.data] });
-          form.reset();
-          this.replyLength.set(0);
-        } else {
-          this.actionError.set('support_requests_action_error');
-        }
-      },
-      error: () => {
-        this.sending.set(false);
-        this.actionError.set('support_requests_action_error');
-      },
-    });
-  }
 }
