@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Etamid.Application.Identity.Commands;
 
-public sealed record LoginCommand(string Phone, string Password) : IRequest<Result<AuthResultDto>>;
+public sealed record LoginCommand(string Phone, string Password, string? FcmToken = null, string? Platform = null) : IRequest<Result<AuthResultDto>>;
 
 public sealed class LoginValidator : AbstractValidator<LoginCommand>
 {
@@ -21,6 +21,9 @@ public sealed class LoginValidator : AbstractValidator<LoginCommand>
     {
         RuleFor(x => x.Phone).NotEmpty().WithErrorCode("REQUIRED");
         RuleFor(x => x.Password).NotEmpty().WithErrorCode("REQUIRED");
+        RuleFor(x => x.FcmToken).MaximumLength(500).WithErrorCode("TOO_LONG");
+        RuleFor(x => x.Platform).Must(v => v is null || Enum.TryParse<DevicePlatform>(v, true, out _))
+            .WithErrorCode("INVALID_VALUE");
     }
 }
 
@@ -92,6 +95,32 @@ public sealed class LoginHandler(
         catch
         {
             // Activation stays pending; the manual endpoint remains available.
+        }
+
+        // The app sends its FCM token with the login, so the phone is
+        // registered for push without a separate POST /devices call.
+        // Optional: old clients that send no token log in as before.
+        if (!string.IsNullOrWhiteSpace(r.FcmToken)
+            && Enum.TryParse<DevicePlatform>(r.Platform ?? "ios", true, out var platform))
+        {
+            var token = r.FcmToken.Trim();
+            var device = await db.Devices.FirstOrDefaultAsync(d => d.DeviceToken == token, ct);
+            if (device is null)
+            {
+                db.Devices.Add(new Device
+                {
+                    UserId = user.Id, DeviceToken = token, Platform = platform,
+                    LastSeenAt = now, IsActive = true
+                });
+            }
+            else
+            {
+                // A phone that changes owner follows the newest signed-in user.
+                device.UserId = user.Id;
+                device.Platform = platform;
+                device.LastSeenAt = now;
+                device.IsActive = true;
+            }
         }
 
         var pair = await sessions.StartSessionAsync(user, ct);   // saves everything above

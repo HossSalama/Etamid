@@ -103,13 +103,14 @@ public sealed class CreateDealHandler(IApplicationDbContext db, ICurrentUser cur
         if (created.IsFailure) return created.Error;
 
         db.Deals.Add(created.Value);
-        // The new deal's id is a temporary EF value until the save below;
-        // the notification's DealId is fixed up to the real id with it.
-        notifications.Create(created.Value.BuyerId, NotificationType.DealRequest,
-            "NOTIF_DEAL_REQUEST_TITLE", "NOTIF_DEAL_REQUEST_BODY", created.Value.Title, dealId: created.Value.Id);
-
         var saved = await db.SaveGuardedAsync(ct);
         if (saved.IsFailure) return saved.Error;
+
+        // After the save, so the notification carries the real deal id
+        // (before it, Id is still 0 and the push deep-link pointed nowhere).
+        notifications.Create(created.Value.BuyerId, NotificationType.DealRequest,
+            "NOTIF_DEAL_REQUEST_TITLE", "NOTIF_DEAL_REQUEST_BODY", created.Value.Title, dealId: created.Value.Id);
+        await db.SaveChangesAsync(ct);
 
         return await DealMapper.DetailAsync(db, created.Value, sellerId, now, ct, files);
     }
@@ -340,11 +341,6 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
             });
         }
 
-        // The dispute's id is a temporary EF value until the save below;
-        // the notification's DisputeId is fixed up to the real id with it.
-        notifications.Create(dispute.AgainstUserId, NotificationType.DisputeUpdate,
-            "NOTIF_DISPUTE_UPDATE_TITLE", "NOTIF_DISPUTE_UPDATE_BODY", deal.Title,
-            dealId: deal.Id, disputeId: dispute.Id);
 
         // The dispute also opens a support ticket linked to the deal, so the user
         // finds it under his requests and the admin in the support list (Dec 2026).
@@ -381,6 +377,13 @@ public sealed class OpenDisputeHandler(IApplicationDbContext db, ICurrentUser cu
         });
         saved = await db.SaveGuardedAsync(ct);
         if (saved.IsFailure) return saved.Error;
+
+        // After the save, so the notification carries the real dispute id
+        // (before it, Id is still 0 and the push deep-link pointed nowhere).
+        notifications.Create(dispute.AgainstUserId, NotificationType.DisputeUpdate,
+            "NOTIF_DISPUTE_UPDATE_TITLE", "NOTIF_DISPUTE_UPDATE_BODY", deal.Title,
+            dealId: deal.Id, disputeId: dispute.Id);
+        await db.SaveChangesAsync(ct);
 
         // The open response carries the same created-at and reason names the
         // detail endpoint already returns: the reason names come from the
