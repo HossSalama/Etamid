@@ -19,3 +19,9 @@ storage/
 # Local secrets / generated keys — use user-secrets or environment variables.
 *.pem
 *.key
+
+# secrets / local credentials
+*.p8
+GoogleService-Info.plist
+google-services.json
+*firebase-adminsdk*.json
