@@ -1,3 +1,4 @@
+using Etamid.Application.Common;
 using Etamid.Domain.Deals;
 
 namespace Etamid.Application.Deals.Services;
@@ -44,7 +45,8 @@ public static class DealBadge
         // The clock ran out but the status still has an active deadline (e.g. the
         // maintenance worker has not expired it yet): show a spent badge, not a
         // negative countdown.
-        if (remaining.Value <= TimeSpan.Zero) return new DealBadgeDto("Expired", "grey", 0);
+        if (remaining.Value <= TimeSpan.Zero)
+            return new DealBadgeDto(LanguageHelper.Pick("منتهي", "Expired"), "grey", 0);
         var left = remaining.Value;
 
         // Ceiling, so the count never shows a smaller unit than the time left.
@@ -55,21 +57,29 @@ public static class DealBadge
         // whole minutes below an hour. Hours/minutes use ceiling so the badge never
         // says "0 minutes left" (or "0 hours left") while seconds still remain.
         // Singular units use the singular word ("1 day left", not "1 days left").
+        // Localized by the request's Accept-Language (LanguageHelper), like
+        // every other display string: Arabic requests get Arabic badge text.
         string text;
         if (left >= TimeSpan.FromDays(1))
         {
             var days = (int)Math.Floor(left.TotalDays);
-            text = days == 1 ? "1 day left" : $"{days} days left";
+            text = LanguageHelper.Pick(
+                days == 1 ? "متبقي يوم" : days == 2 ? "متبقي يومان" : $"متبقي {days} أيام",
+                days == 1 ? "1 day left" : $"{days} days left");
         }
         else if (left >= TimeSpan.FromHours(1))
         {
             var hours = (int)Math.Ceiling(left.TotalHours);
-            text = hours == 1 ? "1 hour left" : $"{hours} hours left";
+            text = LanguageHelper.Pick(
+                hours == 1 ? "متبقي ساعة" : hours == 2 ? "متبقي ساعتان" : $"متبقي {hours} ساعات",
+                hours == 1 ? "1 hour left" : $"{hours} hours left");
         }
         else
         {
             var minutes = (int)Math.Ceiling(left.TotalMinutes);
-            text = minutes == 1 ? "1 minute left" : $"{minutes} minutes left";
+            text = LanguageHelper.Pick(
+                minutes == 1 ? "متبقي دقيقة" : minutes == 2 ? "متبقي دقيقتان" : $"متبقي {minutes} دقائق",
+                minutes == 1 ? "1 minute left" : $"{minutes} minutes left");
         }
 
         return new DealBadgeDto(text, color, remainingSeconds);
