@@ -67,7 +67,7 @@ public sealed record InstallmentFundSessionDto(
 public static class CompanyDealMapper
 {
     public static string RoleOf(CompanyDeal deal, long viewerId)
-        => viewerId == deal.CreatorUserId ? "creator" : "counterparty";
+        => viewerId == deal.CreatorUserId ? "seller" : "buyer";
 
     /// <summary>
     /// Design installment states only (قادمة / بانتظار الموافقة / تم السداد).
