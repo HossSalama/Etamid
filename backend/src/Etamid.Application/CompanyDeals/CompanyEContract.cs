@@ -218,7 +218,8 @@ public static class CompanyEContractDocument
                             d.PenaltyPercent is { } pct
                                 ? $"{pct.ToString("N2", CultureInfo.InvariantCulture)}% من القيمة الإجمالية"
                                 : "لا يوجد شرط جزائي");
-                        DetailRow(table, "مهلة السماح بعد الاستحقاق", $"{d.PenaltyGraceDays} يوم");
+                        // Design-fixed grace: penalty applies 30 days after due date.
+                        DetailRow(table, "مهلة السماح بعد الاستحقاق", "30 يوم");
                         DetailRow(table, "بنود الشرط الجزائي", Text(d.PenaltyClauses));
                     });
 

@@ -15,9 +15,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Etamid.Api.IntegrationTests;
 
 /// <summary>
-/// Company deals v1: a separate path from individual deals — wizard draft,
-/// counterparty acceptance, per-installment escrow (fund, approve, release),
-/// reject-and-resubmit, automatic penalties past the grace period, and
+/// Company deals (design cycle): create sends immediately (Pending +
+/// counterparty notified), counterparty acceptance, per-installment escrow
+/// (fund, approve, release), reject-and-resubmit, automatic penalties 30
+/// days past the due date, and
 /// operator waiver. Funding goes through the Fake gateway + signed webhook,
 /// like the individual-deal tests; no bank accounts are saved here, so no
 /// IBAN is shared with any other test class.
@@ -83,11 +84,11 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
 
     private static string Key() => Guid.NewGuid().ToString("N");
 
-    private async Task<long> CreateDraft(Party creator, Party counterparty, decimal total, params (string? Label, decimal Amount, string Due)[] installments)
-        => await CreateDraftWithOptions(creator, counterparty, total, null, null, installments);
+    private async Task<long> CreateDeal(Party creator, Party counterparty, decimal total, params (string? Label, decimal Amount, string Due)[] installments)
+        => await CreateDealWithOptions(creator, counterparty, total, null, installments);
 
-    private async Task<long> CreateDraftWithOptions(
-        Party creator, Party counterparty, decimal total, decimal? penaltyPercent, int? graceDays,
+    private async Task<long> CreateDealWithOptions(
+        Party creator, Party counterparty, decimal total, decimal? penaltyPercent,
         params (string? Label, decimal Amount, string Due)[] installments)
     {
         var create = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
@@ -100,16 +101,14 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
             approvalSendDaysBefore = 7,
             approvalResponseDays = 3,
             penaltyPercent = penaltyPercent,
-            penaltyGraceDays = graceDays,
             installments = installments.Select(i => new { label = i.Label, amount = i.Amount, dueDate = i.Due }).ToList()
         });
         create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
         return (await Data(create)).GetProperty("id").GetInt64();
     }
 
-    private async Task SubmitAndAccept(Party creator, Party counterparty, long dealId)
+    private async Task AcceptDeal(Party creator, Party counterparty, long dealId)
     {
-        (await Post(creator.Client, $"/api/v1/company-deals/{dealId}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
         var accept = await Post(counterparty.Client, $"/api/v1/company-deals/{dealId}/accept", new { acceptTerms = true });
         accept.StatusCode.Should().Be(HttpStatusCode.OK, await accept.Content.ReadAsStringAsync());
     }
@@ -165,7 +164,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         => DateOnly.FromDateTime(DateTime.UtcNow.AddDays(daysFromNow)).ToString("yyyy-MM-dd");
 
     [Fact]
-    public async Task Create_draft_validates_installment_sum()
+    public async Task Create_pending_validates_installment_sum()
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
@@ -183,11 +182,15 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         (await Json(bad)).GetProperty("errors")[0].GetProperty("code").GetString()
             .Should().Be("COMPANY_INSTALLMENTS_SUM_MISMATCH");
 
-        var id = await CreateDraft(creator, counterparty, 1500m,
+        var id = await CreateDeal(creator, counterparty, 1500m,
             ("First", 1000m, Due(30)), ("Second", 500m, Due(60)));
         var detail = await creator.Client.GetAsync($"/api/v1/company-deals/{id}");
         var data = await Data(detail);
-        data.GetProperty("status").GetString().Should().Be("draft");
+        data.GetProperty("status").GetString().Should().Be("pending");
+        data.GetProperty("submittedAt").ValueKind.Should().NotBe(JsonValueKind.Null);
+        data.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("upcoming");
+        data.GetProperty("availableActions").EnumerateArray().Select(a => a.GetString())
+            .Should().BeEquivalentTo(["cancel"]);
         data.GetProperty("totalAmount").GetDecimal().Should().Be(1500m);
         data.GetProperty("installments").GetArrayLength().Should().Be(2);
     }
@@ -215,17 +218,6 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var data = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
         data.GetProperty("counterpartyName").GetString().Should().Be("شركة المستقبل للتقنية");
         data.GetProperty("counterpartyPhone").GetString().Should().Be(counterparty.Phone);
-
-        // Edit (Draft only) can replace the typed display name.
-        var edit = await creator.Client.PutAsJsonAsync($"/api/v1/company-deals/{id}", new
-        {
-            counterpartyName = "شركة النخبة للتجارة",
-            title = "Supply agreement", details = "Monthly supply", totalAmount = 1000m, startDate = Due(0),
-            installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(30) } }
-        });
-        edit.StatusCode.Should().Be(HttpStatusCode.OK, await edit.Content.ReadAsStringAsync());
-        data = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
-        data.GetProperty("counterpartyName").GetString().Should().Be("شركة النخبة للتجارة");
     }
 
     [Fact]
@@ -254,13 +246,12 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
-    public async Task Submit_notifies_counterparty_and_accept_notifies_creator()
+    public async Task Create_notifies_counterparty_and_accept_notifies_creator()
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        var id = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
 
-        (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
         var counterpartyId = await UserIdOf(counterparty.Phone);
         (await NotificationCount(counterpartyId, NotificationType.DealRequest, id)).Should().Be(1);
 
@@ -277,8 +268,8 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var counterparty = await NewCompany();
         // Due in 5 days, send 7 days before: the send-day (2 days ago)
         // already passed, so the first maintenance run must send it.
-        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(5)));
-        await SubmitAndAccept(creator, counterparty, id);
+        var id = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(5)));
+        await AcceptDeal(creator, counterparty, id);
 
         await RunMaintenance();
         var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
@@ -301,8 +292,8 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(30)));
-        await SubmitAndAccept(creator, counterparty, id);
+        var id = await CreateDealWithOptions(creator, counterparty, 1000m, 10m, ("Only", 1000m, Due(30)));
+        await AcceptDeal(creator, counterparty, id);
         var installment = await InstallmentIdOf(creator, id, 0);
         (await Post(creator.Client, $"/api/v1/company-deals/{id}/installments/{installment}/request-approval"))
             .StatusCode.Should().Be(HttpStatusCode.OK);
@@ -377,13 +368,12 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
-    public async Task Submit_and_counterparty_accept()
+    public async Task Create_is_pending_and_counterparty_accepts()
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        var id = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
 
-        (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
         var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
         detail.GetProperty("status").GetString().Should().Be("pending");
 
@@ -401,8 +391,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
-        (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var id = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
 
         // Reason 13 is a company_reject_reason seed; reason 1 is a deal
         // reject_reason, so it must not validate here.
@@ -423,9 +412,9 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         // The creator's wallet must be active before its balance is visible.
         (await Post(creator.Client, "/api/v1/me/wallet/activate")).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var id = await CreateDraft(creator, counterparty, 1500m,
+        var id = await CreateDeal(creator, counterparty, 1500m,
             ("First", 1000m, Due(30)), ("Second", 500m, Due(60)));
-        await SubmitAndAccept(creator, counterparty, id);
+        await AcceptDeal(creator, counterparty, id);
 
         var first = await InstallmentIdOf(creator, id, 0);
         await FundViaWebhook(counterparty, id, first, 1000m);
@@ -459,8 +448,8 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
-        await SubmitAndAccept(creator, counterparty, id);
+        var id = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        await AcceptDeal(creator, counterparty, id);
         var installment = await InstallmentIdOf(creator, id, 0);
 
         (await Post(creator.Client, $"/api/v1/company-deals/{id}/installments/{installment}/request-approval"))
@@ -470,7 +459,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         reject.StatusCode.Should().Be(HttpStatusCode.OK, await reject.Content.ReadAsStringAsync());
         var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
         var row = detail.GetProperty("installments")[0];
-        row.GetProperty("status").GetString().Should().Be("rejected");
+        row.GetProperty("status").GetString().Should().Be("upcoming");
         row.GetProperty("rejectionReason").GetString().Should().Be("Work incomplete");
         detail.GetProperty("status").GetString().Should().Be("active");
 
@@ -480,7 +469,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var approve = await Post(counterparty.Client, $"/api/v1/company-deals/{id}/installments/{installment}/approve");
         approve.StatusCode.Should().Be(HttpStatusCode.OK, await approve.Content.ReadAsStringAsync());
         detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
-        detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("approved");
+        detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("upcoming");
     }
 
     [Fact]
@@ -488,8 +477,8 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraftWithOptions(creator, counterparty, 1000m, null, null, ("Only", 1000m, Due(0)));
-        await SubmitAndAccept(creator, counterparty, id);
+        var id = await CreateDealWithOptions(creator, counterparty, 1000m, null, ("Only", 1000m, Due(0)));
+        await AcceptDeal(creator, counterparty, id);
         var installment = await InstallmentIdOf(creator, id, 0);
 
         // Nobody asked for approval in time: the maintenance run flips the
@@ -501,7 +490,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
             await RunMaintenance();
             var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
             var row = detail.GetProperty("installments")[0];
-            row.GetProperty("status").GetString().Should().Be("overdue");
+            row.GetProperty("status").GetString().Should().Be("upcoming");
             row.GetProperty("availableActions").EnumerateArray().Select(a => a.GetString())
                 .Should().Contain("request_approval");
             detail.GetProperty("availableActions").EnumerateArray().Select(a => a.GetString())
@@ -523,7 +512,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
             var approve = await Post(counterparty.Client, $"/api/v1/company-deals/{id}/installments/{installment}/approve");
             approve.StatusCode.Should().Be(HttpStatusCode.OK, await approve.Content.ReadAsStringAsync());
             detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
-            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("approved");
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("upcoming");
         }
         finally
         {
@@ -536,13 +525,13 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(0)));
-        await SubmitAndAccept(creator, counterparty, id);
+        var id = await CreateDealWithOptions(creator, counterparty, 1000m, 10m, ("Only", 1000m, Due(0)));
+        await AcceptDeal(creator, counterparty, id);
         var installment = await InstallmentIdOf(creator, id, 0);
 
-        // Past the grace period the penalty applies (10% of the total 1000)
+        // 30+ days past due the penalty applies (10% of the total 1000)
         // and the installment becomes penalty_applied — still approvable.
-        factory.Clock.Advance(TimeSpan.FromDays(2));
+        factory.Clock.Advance(TimeSpan.FromDays(32)); // fixed 30-day grace
         try
         {
             var maintenance = await RunMaintenance();
@@ -550,7 +539,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
 
             var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
             var row = detail.GetProperty("installments")[0];
-            row.GetProperty("status").GetString().Should().Be("penalty_applied");
+            row.GetProperty("status").GetString().Should().Be("upcoming");
             row.GetProperty("penaltyAmount").GetDecimal().Should().Be(100m);
 
             (await Post(creator.Client, $"/api/v1/company-deals/{id}/installments/{installment}/request-approval"))
@@ -561,7 +550,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
             var approve = await Post(counterparty.Client, $"/api/v1/company-deals/{id}/installments/{installment}/approve");
             approve.StatusCode.Should().Be(HttpStatusCode.OK, await approve.Content.ReadAsStringAsync());
             detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
-            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("approved");
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("upcoming");
         }
         finally
         {
@@ -570,21 +559,21 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
-    public async Task Penalty_applied_after_grace()
+    public async Task Penalty_applied_after_fixed_30_days()
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(0)));
-        await SubmitAndAccept(creator, counterparty, id);
+        var id = await CreateDealWithOptions(creator, counterparty, 1000m, 10m, ("Only", 1000m, Due(0)));
+        await AcceptDeal(creator, counterparty, id);
 
-        factory.Clock.Advance(TimeSpan.FromDays(2));
+        factory.Clock.Advance(TimeSpan.FromDays(32)); // fixed 30-day grace
         try
         {
             var maintenance = await RunMaintenance();
             maintenance.PenaltiesAppliedCount.Should().Be(1);
 
             var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
-            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("penalty_applied");
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("upcoming");
             var penalties = detail.GetProperty("penalties");
             penalties.GetArrayLength().Should().Be(1);
             penalties[0].GetProperty("penaltyAmount").GetDecimal().Should().Be(100m);
@@ -605,21 +594,21 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         // The penalty is 5% of the TOTAL = 122,500 — NOT 5% of the late
         // installment (30,625). A single-installment deal cannot tell the two
         // apart, so this test needs four installments to prove the base.
-        var id = await CreateDraftWithOptions(creator, counterparty, 2450000m, 5m, 0,
+        var id = await CreateDealWithOptions(creator, counterparty, 2450000m, 5m,
             ("First", 612500m, Due(0)),
             ("Second", 612500m, Due(30)),
             ("Third", 612500m, Due(60)),
             ("Fourth", 612500m, Due(90)));
-        await SubmitAndAccept(creator, counterparty, id);
+        await AcceptDeal(creator, counterparty, id);
 
-        factory.Clock.Advance(TimeSpan.FromDays(2));
+        factory.Clock.Advance(TimeSpan.FromDays(32)); // fixed 30-day grace
         try
         {
             var maintenance = await RunMaintenance();
             maintenance.PenaltiesAppliedCount.Should().Be(1);
 
             var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
-            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("penalty_applied");
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("upcoming");
             var penalties = detail.GetProperty("penalties");
             penalties.GetArrayLength().Should().Be(1);
             penalties[0].GetProperty("baseAmount").GetDecimal().Should().Be(2450000m);
@@ -637,10 +626,10 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraftWithOptions(creator, counterparty, 1000m, 10m, 0, ("Only", 1000m, Due(0)));
-        await SubmitAndAccept(creator, counterparty, id);
+        var id = await CreateDealWithOptions(creator, counterparty, 1000m, 10m, ("Only", 1000m, Due(0)));
+        await AcceptDeal(creator, counterparty, id);
 
-        factory.Clock.Advance(TimeSpan.FromDays(2));
+        factory.Clock.Advance(TimeSpan.FromDays(32)); // fixed 30-day grace
         try
         {
             await RunMaintenance();
@@ -660,7 +649,7 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
             (await Data(waived)).GetProperty("status").GetString().Should().Be("waived");
 
             detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
-            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("overdue");
+            detail.GetProperty("installments")[0].GetProperty("status").GetString().Should().Be("upcoming");
         }
         finally
         {
@@ -674,73 +663,48 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var creator = await NewCompany();
         var counterparty = await NewCompany();
         var stranger = await NewUser();
-        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        var id = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
 
-        (await stranger.Client.GetAsync($"/api/v1/company-deals/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Post(stranger.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
-
-        // The counterparty is a participant, but editing is creator-only: FORBIDDEN, not NOT_FOUND.
-        var edit = await stranger.Client.PutAsJsonAsync($"/api/v1/company-deals/{id}", new
-        {
-            title = "Changed", details = "Changed", totalAmount = 1000m, startDate = Due(0),
-            installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(30) } }
-        });
-        edit.StatusCode.Should().Be(HttpStatusCode.OK);
-        var counterpartyEdit = await counterparty.Client.PutAsJsonAsync($"/api/v1/company-deals/{id}", new
-        {
-            title = "Changed", details = "Changed", totalAmount = 1000m, startDate = Due(0),
-            installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(30) } }
-        });
-        counterpartyEdit.StatusCode.Should().Be(HttpStatusCode.OK);
+        var seen = await Json(await stranger.Client.GetAsync($"/api/v1/company-deals/{id}"));
+        seen.GetProperty("success").GetBoolean().Should().BeFalse();
+        var accept = await Post(stranger.Client, $"/api/v1/company-deals/{id}/accept", new { acceptTerms = true });
+        (await Json(accept)).GetProperty("success").GetBoolean().Should().BeFalse();
     }
 
     [Fact]
-    public async Task List_as_counterparty_excludes_drafts()
+    public async Task List_new_tab_is_pending_for_both_sides()
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        // One draft that stays a draft, one deal submitted to the counterparty.
-        _ = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
-        var pendingId = await CreateDraft(creator, counterparty, 2000m, ("Only", 2000m, Due(30)));
-        (await Post(creator.Client, $"/api/v1/company-deals/{pendingId}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
+        // Create sends immediately: both deals are Pending and visible to both.
+        _ = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        var pendingId = await CreateDeal(creator, counterparty, 2000m, ("Only", 2000m, Due(30)));
 
-        // The creator sees both under "new" (draft + pending).
         var creatorList = await creator.Client.GetAsync("/api/v1/company-deals?tab=new");
         creatorList.StatusCode.Should().Be(HttpStatusCode.OK);
         (await Data(creatorList)).GetArrayLength().Should().Be(2);
 
-        // The counterparty sees only the submitted deal: a draft was never
-        // sent to her, so it must not appear in her list at all.
         var counterpartyList = await counterparty.Client.GetAsync("/api/v1/company-deals?tab=new");
         counterpartyList.StatusCode.Should().Be(HttpStatusCode.OK);
         var items = await Data(counterpartyList);
-        items.GetArrayLength().Should().Be(1);
+        items.GetArrayLength().Should().Be(2);
         items[0].GetProperty("id").GetInt64().Should().Be(pendingId);
         items[0].GetProperty("status").GetString().Should().Be("pending");
     }
 
     [Fact]
-    public async Task Detail_as_counterparty_on_draft_is_not_found()
+    public async Task Detail_visible_to_counterparty_from_create()
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var id = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        var id = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
 
-        // The creator can open her own draft.
         (await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}")))
-            .GetProperty("status").GetString().Should().Be("draft");
-
-        // The counterparty gets NOT_FOUND (HTTP 200 envelope, success: false)
-        // until the deal is submitted to her.
-        var response = await counterparty.Client.GetAsync($"/api/v1/company-deals/{id}");
-        var json = await Json(response);
-        json.GetProperty("success").GetBoolean().Should().BeFalse();
-        json.GetProperty("errors")[0].GetProperty("code").GetString().Should().Be("COMPANY_DEAL_NOT_FOUND");
-
-        // After submit, the same counterparty can open it and accept it.
-        (await Post(creator.Client, $"/api/v1/company-deals/{id}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Data(await counterparty.Client.GetAsync($"/api/v1/company-deals/{id}")))
             .GetProperty("status").GetString().Should().Be("pending");
+        var counterpartyView = await Data(await counterparty.Client.GetAsync($"/api/v1/company-deals/{id}"));
+        counterpartyView.GetProperty("status").GetString().Should().Be("pending");
+        counterpartyView.GetProperty("availableActions").EnumerateArray().Select(a => a.GetString())
+            .Should().BeEquivalentTo(["accept", "reject"]);
     }
 
     [Fact]
@@ -748,16 +712,16 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        // A draft that stays a draft, and an Active deal with two installments.
-        _ = await CreateDraft(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
-        var activeId = await CreateDraft(creator, counterparty, 2000m,
+        // A Pending deal waiting on the counterparty, and an Active deal.
+        _ = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        var activeId = await CreateDeal(creator, counterparty, 2000m,
             ("First", 1200m, Due(30)), ("Second", 800m, Due(60)));
-        await SubmitAndAccept(creator, counterparty, activeId);
+        await AcceptDeal(creator, counterparty, activeId);
         var creatorName = (await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{activeId}")))
             .GetProperty("creatorName").GetString();
 
-        // Creator home: she is owed the two unpaid installments; her draft
-        // counts under "new" and is the one thing needing her action.
+        // Creator home: owed the two unpaid installments; the Pending deal
+        // counts under "new" but waits on the counterparty, not her.
         var creatorHome = await Data(await creator.Client.GetAsync("/api/v1/company-deals/home"));
         creatorHome.GetProperty("totalEntitlements").GetDecimal().Should().Be(2000m);
         creatorHome.GetProperty("activeDealsCount").GetInt32().Should().Be(1);
@@ -766,33 +730,29 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(1);
         creatorHome.GetProperty("tabActiveCount").GetInt32().Should().Be(1);
         creatorHome.GetProperty("tabCompletedCount").GetInt32().Should().Be(0);
-        creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(1);
+        creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(0);
 
-        // Counterparty home: the same Active deal counts for her too, her
-        // entitlements are 0 (she owes, she is not owed), the upcoming rows
-        // show the CREATOR's name (the other company), and the creator's
-        // draft is invisible to her — "new" is 0 and nothing needs her action.
+        // Counterparty home: same Active deal, entitlements 0, upcoming rows
+        // show the CREATOR's name, and the Pending deal needs her answer.
         var counterpartyHome = await Data(await counterparty.Client.GetAsync("/api/v1/company-deals/home"));
         counterpartyHome.GetProperty("totalEntitlements").GetDecimal().Should().Be(0m);
         counterpartyHome.GetProperty("activeDealsCount").GetInt32().Should().Be(1);
         counterpartyHome.GetProperty("upcomingInstallments").GetArrayLength().Should().Be(2);
         counterpartyHome.GetProperty("upcomingInstallments")[0].GetProperty("counterpartyName").GetString()
             .Should().Be(creatorName);
-        counterpartyHome.GetProperty("tabNewCount").GetInt32().Should().Be(0);
+        counterpartyHome.GetProperty("tabNewCount").GetInt32().Should().Be(1);
         counterpartyHome.GetProperty("tabActiveCount").GetInt32().Should().Be(1);
         counterpartyHome.GetProperty("tabCompletedCount").GetInt32().Should().Be(0);
-        counterpartyHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(0);
-
-        // One more deal, submitted but not accepted: now the counterparty has
-        // a deal waiting for her answer, while the creator's attention count
-        // is unchanged (the Pending deal waits on the counterparty, not her).
-        var pendingId = await CreateDraft(creator, counterparty, 3000m, ("Only", 3000m, Due(30)));
-        (await Post(creator.Client, $"/api/v1/company-deals/{pendingId}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
-        counterpartyHome = await Data(await counterparty.Client.GetAsync("/api/v1/company-deals/home"));
-        counterpartyHome.GetProperty("tabNewCount").GetInt32().Should().Be(1);
         counterpartyHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(1);
+
+        // One more Pending deal: both "new" counts rise; only the
+        // counterparty's attention count does.
+        _ = await CreateDeal(creator, counterparty, 3000m, ("Only", 3000m, Due(30)));
+        counterpartyHome = await Data(await counterparty.Client.GetAsync("/api/v1/company-deals/home"));
+        counterpartyHome.GetProperty("tabNewCount").GetInt32().Should().Be(2);
+        counterpartyHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(2);
         creatorHome = await Data(await creator.Client.GetAsync("/api/v1/company-deals/home"));
         creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(2);
-        creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(1);
+        creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(0);
     }
 }

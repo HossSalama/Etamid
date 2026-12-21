@@ -24,11 +24,10 @@ namespace Etamid.Application.CompanyDeals;
 /// - UpcomingInstallments: unpaid installments on Active deals on either
 ///   side, soonest first (top 10). The name shown is always the OTHER
 ///   company, so a counterparty sees the creator's name, not her own.
-/// - Tab counts: the list tabs (new / active / completed) on the deals
-///   visible to me. A counterparty never sees drafts, so her "new" count
-///   is Pending deals only.
-/// - NeedsAttentionCount: deals that need MY action right now — my unsent
-///   drafts, Pending deals where I am the counterparty (accept/reject),
+/// - Tab counts: the list tabs (new / active / completed); "new" is
+///   Pending only for both sides (create sends immediately).
+/// - NeedsAttentionCount: deals that need MY action right now — Pending
+///   deals where I am the counterparty (accept/reject),
 ///   installments awaiting MY approval, and installments the counterparty
 ///   rejected that I can send for approval again.
 /// </summary>
@@ -98,12 +97,11 @@ public sealed class GetCompanyDealsHomeHandler(IApplicationDbContext db, ICurren
                 i.Label, i.Amount, deal.TotalAmount, i.DueDate, BucketOf(i.DueDate, today));
         }).ToList();
 
-        var tabNewCount = visible.Count(d => d.Status is CompanyDealStatus.Draft or CompanyDealStatus.Pending);
+        var tabNewCount = visible.Count(d => d.Status == CompanyDealStatus.Pending);
         var tabActiveCount = active.Count;
         var tabCompletedCount = visible.Count(d => d.Status == CompanyDealStatus.Completed);
 
         // Deals that need MY action right now.
-        var myDrafts = visible.Count(d => d.CreatorUserId == userId && d.Status == CompanyDealStatus.Draft);
         var pendingForMe = visible.Count(d => d.CounterpartyUserId == userId && d.Status == CompanyDealStatus.Pending);
         var awaitingApprovalForMe = installments.Count(i =>
             activeById[i.CompanyDealId].CounterpartyUserId == userId
@@ -111,7 +109,7 @@ public sealed class GetCompanyDealsHomeHandler(IApplicationDbContext db, ICurren
         var rejectedForMe = installments.Count(i =>
             activeById[i.CompanyDealId].CreatorUserId == userId
             && i.Status == InstallmentStatus.Rejected);
-        var needsAttentionCount = myDrafts + pendingForMe + awaitingApprovalForMe + rejectedForMe;
+        var needsAttentionCount = pendingForMe + awaitingApprovalForMe + rejectedForMe;
 
         return new CompanyDealsHomeDto(totalEntitlements, active.Count, upcoming,
             tabNewCount, tabActiveCount, tabCompletedCount, needsAttentionCount);

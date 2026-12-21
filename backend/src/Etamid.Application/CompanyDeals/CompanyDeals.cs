@@ -17,12 +17,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Etamid.Application.CompanyDeals;
 
-// ======================================================================= Create draft
+// ======================================================================= Create (design: create = send, Pending immediately)
 public sealed record CreateCompanyDealCommand(
     string CounterpartyPhoneOrCode, string? CounterpartyName, string Title, string Details, decimal TotalAmount,
     DateOnly StartDate, string? ContractFilePublicId,
     int? ApprovalSendDaysBefore, int? ApprovalResponseDays, string? ApprovalNotes,
-    decimal? PenaltyPercent, int? PenaltyGraceDays, string? PenaltyClauses,
+    decimal? PenaltyPercent, string? PenaltyClauses,
     byte WizardStep, IReadOnlyList<CompanyInstallmentInput> Installments)
     : IRequest<Result<CompanyDealDetailDto>>;
 
@@ -51,8 +51,6 @@ public sealed class CreateCompanyDealValidator : AbstractValidator<CreateCompany
         RuleFor(x => x.ApprovalNotes!).MaximumLength(200).WithErrorCode("TOO_LONG").When(x => x.ApprovalNotes is not null);
         RuleFor(x => x.PenaltyPercent!.Value).InclusiveBetween(0m, 100m).WithErrorCode("INVALID_VALUE")
             .When(x => x.PenaltyPercent is not null);
-        RuleFor(x => x.PenaltyGraceDays!.Value).InclusiveBetween(0, 365).WithErrorCode("INVALID_VALUE")
-            .When(x => x.PenaltyGraceDays is not null);
         RuleFor(x => x.PenaltyClauses!).MaximumLength(200).WithErrorCode("TOO_LONG").When(x => x.PenaltyClauses is not null);
         RuleFor(x => x.Installments).NotEmpty().WithErrorCode("REQUIRED");
         RuleFor(x => x.Installments).Must(l => l.Count <= 100).WithErrorCode("TOO_LONG");
@@ -71,7 +69,8 @@ public sealed class CreateCompanyDealValidator : AbstractValidator<CreateCompany
 }
 
 public sealed class CreateCompanyDealHandler(
-    IApplicationDbContext db, ICurrentUser currentUser, IFileUrlResolver files)
+    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files,
+    NotificationService notifications)
     : IRequestHandler<CreateCompanyDealCommand, Result<CompanyDealDetailDto>>
 {
     public async Task<Result<CompanyDealDetailDto>> Handle(CreateCompanyDealCommand r, CancellationToken ct)
@@ -112,10 +111,12 @@ public sealed class CreateCompanyDealHandler(
             ApprovalResponseDays = r.ApprovalResponseDays,
             ApprovalNotes = r.ApprovalNotes,
             PenaltyPercent = r.PenaltyPercent,
-            PenaltyGraceDays = r.PenaltyGraceDays ?? 30,
+            // Design-fixed: penalty applies 30 days after the due date.
+            PenaltyGraceDays = 30,
             PenaltyClauses = r.PenaltyClauses,
             WizardStep = r.WizardStep,
-            Status = CompanyDealStatus.Draft
+            Status = CompanyDealStatus.Pending,
+            SubmittedAt = clock.UtcNow
         };
         db.CompanyDeals.Add(deal);
         await db.SaveChangesAsync(ct);
@@ -135,7 +136,13 @@ public sealed class CreateCompanyDealHandler(
                 Status = InstallmentStatus.Scheduled
             });
         }
-        db.CompanyDealStatusHistory.Add(CompanyDealMapper.History(deal, null, CompanyDealStatus.Draft, creatorId, ActorType.Seller, null));
+        db.CompanyDealStatusHistory.Add(CompanyDealMapper.History(deal, null, CompanyDealStatus.Pending, creatorId, ActorType.Seller, null));
+
+        // Design success screen: "the other party will be notified" — on
+        // create itself. Added after the deal row is saved so companyDealId
+        // is the real id, never 0.
+        notifications.Create(counterparty.Id, NotificationType.DealRequest,
+            "NOTIF_DEAL_REQUEST_TITLE", "NOTIF_DEAL_REQUEST_BODY", deal.Title, companyDealId: deal.Id);
 
         var saved = await db.SaveGuardedAsync(ct);
         if (saved.IsFailure) return saved.Error;
@@ -143,147 +150,7 @@ public sealed class CreateCompanyDealHandler(
     }
 }
 
-// ======================================================================= Edit draft
-public sealed record EditCompanyDealCommand(
-    long Id, string? CounterpartyName, string Title, string Details, decimal TotalAmount,
-    DateOnly StartDate, string? ContractFilePublicId,
-    int? ApprovalSendDaysBefore, int? ApprovalResponseDays, string? ApprovalNotes,
-    decimal? PenaltyPercent, int? PenaltyGraceDays, string? PenaltyClauses,
-    byte WizardStep, IReadOnlyList<CompanyInstallmentInput> Installments)
-    : IRequest<Result<CompanyDealDetailDto>>;
-
-public sealed class EditCompanyDealValidator : AbstractValidator<EditCompanyDealCommand>
-{
-    public EditCompanyDealValidator()
-    {
-        RuleFor(x => x.CounterpartyName!).MaximumLength(200).WithErrorCode("TOO_LONG").When(x => x.CounterpartyName is not null);
-        RuleFor(x => x.Title).MustBeRequired(150);
-        RuleFor(x => x.Details).MustBeRequired(200);
-        RuleFor(x => x.TotalAmount)
-            .GreaterThan(0m).WithErrorCode("INVALID_VALUE")
-            .LessThanOrEqualTo(10_000_000m).WithErrorCode("INVALID_VALUE")
-            .Must(a => decimal.Round(a, 2) == a).WithErrorCode("INVALID_VALUE");
-        RuleFor(x => x.StartDate).Must(d => d != default).WithErrorCode("REQUIRED");
-        RuleFor(x => x.ContractFilePublicId!)
-            .Must(id => string.IsNullOrWhiteSpace(id) || Guid.TryParse(id.Trim(), out _))
-            .WithErrorCode("INVALID_VALUE").When(x => x.ContractFilePublicId is not null);
-        RuleFor(x => x.ApprovalSendDaysBefore!.Value).InclusiveBetween(0, 365).WithErrorCode("INVALID_VALUE")
-            .When(x => x.ApprovalSendDaysBefore is not null);
-        RuleFor(x => x.ApprovalResponseDays!.Value).InclusiveBetween(0, 365).WithErrorCode("INVALID_VALUE")
-            .When(x => x.ApprovalResponseDays is not null);
-        RuleFor(x => x.ApprovalNotes!).MaximumLength(200).WithErrorCode("TOO_LONG").When(x => x.ApprovalNotes is not null);
-        RuleFor(x => x.PenaltyPercent!.Value).InclusiveBetween(0m, 100m).WithErrorCode("INVALID_VALUE")
-            .When(x => x.PenaltyPercent is not null);
-        RuleFor(x => x.PenaltyGraceDays!.Value).InclusiveBetween(0, 365).WithErrorCode("INVALID_VALUE")
-            .When(x => x.PenaltyGraceDays is not null);
-        RuleFor(x => x.PenaltyClauses!).MaximumLength(200).WithErrorCode("TOO_LONG").When(x => x.PenaltyClauses is not null);
-        RuleFor(x => x.Installments).NotEmpty().WithErrorCode("REQUIRED");
-        RuleFor(x => x.Installments).Must(l => l.Count <= 100).WithErrorCode("TOO_LONG");
-        RuleFor(x => x.Installments)
-            .Must((cmd, list) => list.Sum(i => i.Amount) == cmd.TotalAmount)
-            .WithErrorCode("COMPANY_INSTALLMENTS_SUM_MISMATCH");
-        RuleForEach(x => x.Installments).ChildRules(item =>
-        {
-            item.RuleFor(x => x.Label!).MaximumLength(50).WithErrorCode("TOO_LONG").When(x => x.Label is not null);
-            item.RuleFor(x => x.Amount)
-                .GreaterThan(0m).WithErrorCode("INVALID_VALUE")
-                .Must(a => decimal.Round(a, 2) == a).WithErrorCode("INVALID_VALUE");
-            item.RuleFor(x => x.DueDate).Must(d => d != default).WithErrorCode("REQUIRED");
-        });
-    }
-}
-
-public sealed class EditCompanyDealHandler(
-    IApplicationDbContext db, ICurrentUser currentUser, IFileUrlResolver files)
-    : IRequestHandler<EditCompanyDealCommand, Result<CompanyDealDetailDto>>
-{
-    public async Task<Result<CompanyDealDetailDto>> Handle(EditCompanyDealCommand r, CancellationToken ct)
-    {
-        if (currentUser.UserId is not { } creatorId) return CommonErrors.Unauthorized;
-
-        var deal = await db.CompanyDeals.FirstOrDefaultAsync(d => d.Id == r.Id, ct);
-        if (deal is null || (deal.CreatorUserId != creatorId && deal.CounterpartyUserId != creatorId)) return CompanyDealErrors.NotFound;
-        if (deal.CreatorUserId != creatorId) return CompanyDealErrors.NotAllowed;
-        if (deal.Status != CompanyDealStatus.Draft) return CompanyDealErrors.InvalidState;
-
-        // A new contract file replaces the old one; null keeps it. Draft
-        // installments have no money attached, so replacing the schedule is safe.
-        if (!string.IsNullOrWhiteSpace(r.ContractFilePublicId))
-        {
-            var contractFileId = await CompanyDealSupport.ResolveContractFileAsync(db, creatorId, r.ContractFilePublicId, ct);
-            if (contractFileId.IsFailure) return contractFileId.Error;
-            deal.ContractFileId = contractFileId.Value;
-        }
-
-        deal.Title = r.Title;
-        deal.Details = r.Details;
-        deal.TotalAmount = r.TotalAmount;
-        // A typed name replaces the stored display name; null/empty keeps it.
-        if (!string.IsNullOrWhiteSpace(r.CounterpartyName)) deal.CounterpartyName = r.CounterpartyName.Trim();
-        deal.StartDate = r.StartDate;
-        deal.ApprovalSendDaysBefore = r.ApprovalSendDaysBefore;
-        deal.ApprovalResponseDays = r.ApprovalResponseDays;
-        deal.ApprovalNotes = r.ApprovalNotes;
-        deal.PenaltyPercent = r.PenaltyPercent;
-        deal.PenaltyGraceDays = r.PenaltyGraceDays ?? 30;
-        deal.PenaltyClauses = r.PenaltyClauses;
-        deal.WizardStep = r.WizardStep;
-
-        var old = await db.PaymentInstallments.Where(i => i.CompanyDealId == deal.Id).ToListAsync(ct);
-        db.PaymentInstallments.RemoveRange(old);
-        byte order = 0;
-        foreach (var input in r.Installments)
-        {
-            order++;
-            db.PaymentInstallments.Add(new PaymentInstallment
-            {
-                CompanyDealId = deal.Id,
-                Order = order,
-                Label = input.Label,
-                Amount = input.Amount,
-                DueDate = input.DueDate,
-                Status = InstallmentStatus.Scheduled
-            });
-        }
-
-        var saved = await db.SaveGuardedAsync(ct);
-        if (saved.IsFailure) return saved.Error;
-        return await CompanyDealMapper.DetailAsync(db, deal, creatorId, ct, files);
-    }
-}
-
-// ======================================================================= Submit / accept / reject / cancel
-public sealed record SubmitCompanyDealCommand(long Id) : IRequest<Result<CompanyDealDetailDto>>;
-
-public sealed class SubmitCompanyDealHandler(
-    IApplicationDbContext db, ICurrentUser currentUser, IClock clock, IFileUrlResolver files,
-    NotificationService notifications)
-    : IRequestHandler<SubmitCompanyDealCommand, Result<CompanyDealDetailDto>>
-{
-    public async Task<Result<CompanyDealDetailDto>> Handle(SubmitCompanyDealCommand r, CancellationToken ct)
-    {
-        if (currentUser.UserId is not { } creatorId) return CommonErrors.Unauthorized;
-        var deal = await db.CompanyDeals.FirstOrDefaultAsync(d => d.Id == r.Id, ct);
-        if (deal is null || (deal.CreatorUserId != creatorId && deal.CounterpartyUserId != creatorId)) return CompanyDealErrors.NotFound;
-        if (deal.CreatorUserId != creatorId) return CompanyDealErrors.NotAllowed;
-        if (deal.Status != CompanyDealStatus.Draft) return CompanyDealErrors.InvalidState;
-
-        deal.Status = CompanyDealStatus.Pending;
-        deal.SubmittedAt = clock.UtcNow;
-        db.CompanyDealStatusHistory.Add(CompanyDealMapper.History(deal, CompanyDealStatus.Draft, CompanyDealStatus.Pending, creatorId, ActorType.Seller, null));
-
-        // The design's success screen promises "the other party will be
-        // notified": the counterparty only learns about the deal here.
-        if (deal.CounterpartyUserId is { } counterpartyId)
-            notifications.Create(counterpartyId, NotificationType.DealRequest,
-                "NOTIF_DEAL_REQUEST_TITLE", "NOTIF_DEAL_REQUEST_BODY", deal.Title, companyDealId: deal.Id);
-
-        var saved = await db.SaveGuardedAsync(ct);
-        if (saved.IsFailure) return saved.Error;
-        return await CompanyDealMapper.DetailAsync(db, deal, creatorId, ct, files);
-    }
-}
-
+// ======================================================================= Accept / reject / cancel
 public sealed record AcceptCompanyDealCommand(long Id, bool AcceptTerms) : IRequest<Result<CompanyDealDetailDto>>;
 
 public sealed class AcceptCompanyDealValidator : AbstractValidator<AcceptCompanyDealCommand>
@@ -404,9 +271,9 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
         {
             tabStatuses = r.Tab.Trim().ToLowerInvariant() switch
             {
-                // New = waiting on someone: still a draft, or sent and
-                // waiting for the counterparty to accept or reject.
-                "new" => [CompanyDealStatus.Draft, CompanyDealStatus.Pending],
+                // New = sent and waiting for the counterparty to accept
+                // or reject (design tabs; create sends immediately).
+                "new" => [CompanyDealStatus.Pending],
                 "active" => [CompanyDealStatus.Active],
                 "completed" => [CompanyDealStatus.Completed],
                 _ => null
@@ -416,12 +283,8 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
 
         var page = Math.Max(r.Page, 1);
         var pageSize = Math.Clamp(r.PageSize, 1, 50);
-        // Visibility is role-aware: a draft was never sent, so only its
-        // creator sees it. The counterparty sees a deal only once it was
-        // submitted — otherwise both companies would see the same "draft"
-        // state and the counterparty would wait on a deal she was never
-        // asked about. The tab filter below composes with this: for a
-        // counterparty, "new" is Pending deals only.
+        // Legacy Draft rows (pre design-alignment) stay creator-only;
+        // new deals are Pending from creation and visible to both.
         var query = db.CompanyDeals.AsNoTracking()
             .Where(d => d.CreatorUserId == userId
                 || (d.CounterpartyUserId == userId && d.Status != CompanyDealStatus.Draft));
@@ -463,9 +326,10 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
             // account's current name.
             var displayName = string.IsNullOrWhiteSpace(d.CounterpartyName) ? other?.Name ?? d.CounterpartyName : d.CounterpartyName;
             var mine = installments.Where(i => i.CompanyDealId == d.Id).Select(i => new CompanyInstallmentDto(
-                i.Id, i.Order, i.Label, i.Amount, i.DueDate, ApiNames.Of(i.Status),
+                i.Id, i.Order, i.Label, i.Amount, i.DueDate, CompanyDealMapper.InstallmentStatusOf(i.Status),
                 i.ApprovalRequestedAt, i.ApprovalDeadlineAt, i.ApprovedAt, i.PaidAt,
-                fundedIds.Contains(i.Id), null, null, null, [])).ToList();
+                fundedIds.Contains(i.Id), null, null, null,
+                CompanyDealMapper.InstallmentActions(i, d, userId))).ToList();
             return CompanyDealMapper.ToSummary(d, displayName, other?.Code ?? string.Empty, userId,
                 CompanyDealMapper.DealActions(d, userId, mine), supportWhatsapp);
         }).ToList();

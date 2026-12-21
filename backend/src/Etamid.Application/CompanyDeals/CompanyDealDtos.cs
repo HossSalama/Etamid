@@ -43,7 +43,7 @@ public sealed record CompanyDealDetailDto(
     string Role, string CreatorName, string CounterpartyName, string CounterpartyCode, string? CounterpartyPhone,
     DateOnly StartDate, bool HasContract, string? ContractFileUrl,
     int? ApprovalSendDaysBefore, int? ApprovalResponseDays, string? ApprovalNotes,
-    decimal? PenaltyPercent, int PenaltyGraceDays, string? PenaltyClauses, byte WizardStep,
+    decimal? PenaltyPercent, string? PenaltyClauses, byte WizardStep,
     long? RejectReasonId, string? RejectNote,
     DateTime? SubmittedAt, DateTime? AcceptedAt, DateTime? CompletedAt, DateTime CreatedAt,
     IReadOnlyList<CompanyInstallmentDto> Installments, IReadOnlyList<CompanyPenaltyDto> Penalties,
@@ -68,6 +68,19 @@ public static class CompanyDealMapper
 {
     public static string RoleOf(CompanyDeal deal, long viewerId)
         => viewerId == deal.CreatorUserId ? "creator" : "counterparty";
+
+    /// <summary>
+    /// Design installment states only (قادمة / بانتظار الموافقة / تم السداد).
+    /// Internal states (scheduled/approved/rejected/overdue/penalty_applied)
+    /// stay in the DB for money/penalty logic; penaltyAmount, penaltyStatus,
+    /// isFunded and rejectionReason still expose those facts.
+    /// </summary>
+    public static string InstallmentStatusOf(InstallmentStatus status) => status switch
+    {
+        InstallmentStatus.Paid => "paid",
+        InstallmentStatus.AwaitingApproval => "awaiting_approval",
+        _ => "upcoming"
+    };
 
     public static async Task<CompanyDealDetailDto> DetailAsync(
         IApplicationDbContext db, CompanyDeal deal, long viewerId, CancellationToken ct, IFileUrlResolver? files = null)
@@ -114,7 +127,7 @@ public static class CompanyDealMapper
             penaltyByInstallment.TryGetValue(i.Id, out var penalty);
             rejections.TryGetValue(i.Id, out var rejectionReason);
             return new CompanyInstallmentDto(
-                i.Id, i.Order, i.Label, i.Amount, i.DueDate, ApiNames.Of(i.Status),
+                i.Id, i.Order, i.Label, i.Amount, i.DueDate, InstallmentStatusOf(i.Status),
                 i.ApprovalRequestedAt, i.ApprovalDeadlineAt, i.ApprovedAt, i.PaidAt,
                 fundedIds.Contains(i.Id),
                 penalty?.PenaltyAmount, penalty is null ? null : ApiNames.Of(penalty.Status),
@@ -141,7 +154,7 @@ public static class CompanyDealMapper
             deal.CounterpartyPhone,
             deal.StartDate, deal.ContractFileId is not null, contractUrl,
             deal.ApprovalSendDaysBefore, deal.ApprovalResponseDays, deal.ApprovalNotes,
-            deal.PenaltyPercent, deal.PenaltyGraceDays, deal.PenaltyClauses, deal.WizardStep,
+            deal.PenaltyPercent, deal.PenaltyClauses, deal.WizardStep,
             deal.RejectReasonId, deal.RejectNote,
             deal.SubmittedAt, deal.AcceptedAt, deal.CompletedAt, deal.CreatedAt,
             installmentDtos,
@@ -166,11 +179,6 @@ public static class CompanyDealMapper
         var isCounterparty = deal.CounterpartyUserId == viewerId;
         switch (deal.Status)
         {
-            case CompanyDealStatus.Draft when isCreator:
-                actions.Add("edit");
-                actions.Add("submit");
-                actions.Add("cancel");
-                break;
             case CompanyDealStatus.Pending when isCounterparty:
                 actions.Add("accept");
                 actions.Add("reject");
@@ -179,7 +187,7 @@ public static class CompanyDealMapper
                 actions.Add("cancel");
                 break;
             case CompanyDealStatus.Active when isCreator:
-                if (installments.Any(i => i.Status is "scheduled" or "rejected" or "overdue" or "penalty_applied"))
+                if (installments.Any(i => i.AvailableActions.Contains("request_approval")))
                     actions.Add("request_approval");
                 break;
             case CompanyDealStatus.Active when isCounterparty:

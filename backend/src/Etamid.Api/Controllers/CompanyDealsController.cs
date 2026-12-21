@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Etamid.Api.Controllers;
 
 /// <summary>
-/// Company deals: a separate path from individual deals (wizard draft,
+/// Company deals: a separate path from individual deals (wizard create-and-send,
 /// counterparty acceptance, per-installment escrow, penalties). Money-moving
 /// calls (fund) need an <c>X-Idempotency-Key</c> header so a retry never
 /// charges twice.
@@ -51,14 +51,14 @@ public sealed class CompanyDealsController : BaseApiController
             form.Title ?? string.Empty, form.Details ?? string.Empty, form.TotalAmount,
             form.StartDate, contractFilePublicId,
             form.ApprovalSendDaysBefore, form.ApprovalResponseDays, form.ApprovalNotes,
-            form.PenaltyPercent, form.PenaltyGraceDays, form.PenaltyClauses,
+            form.PenaltyPercent, form.PenaltyClauses,
             form.WizardStep, installments);
         return Respond(await Sender.Send(command, ct), "COMPANY_DEAL_CREATED", StatusCodes.Status201Created);
     }
 
     /// <summary>
     /// Uploads an attached contract file (if any) and parses the installments
-    /// JSON field. Shared by the create/edit form twins: a bad file or
+    /// JSON field. Used by the create form twin: a bad file or
     /// malformed JSON fails before any command runs.
     /// </summary>
     private async Task<Result<(string? ContractFilePublicId, List<CompanyInstallmentInput> Installments)>>
@@ -113,42 +113,6 @@ public sealed class CompanyDealsController : BaseApiController
         if (result.IsFailure) return Respond(result);
         return File(result.Value.Pdf, "application/pdf", result.Value.FileName);
     }
-
-    [HttpPut("{id:long}")]
-    [Consumes("application/json")]
-    public async Task<IActionResult> Edit(long id, EditCompanyDealCommand command, CancellationToken ct)
-        => Respond(await Sender.Send(command with { Id = id }, ct), "COMPANY_DEAL_UPDATED");
-
-    /// <summary>
-    /// Edit a company deal with the contract attached in the same request:
-    /// multipart/form-data with the deal fields, an optional "contractFile"
-    /// (replaces the stored contract) and "installments" as a JSON array
-    /// string. The JSON endpoint above stays as-is. Same upload/JSON rules
-    /// as <see cref="CreateFromForm"/>. Hidden from Swagger.
-    /// </summary>
-    [HttpPut("{id:long}")]
-    [Consumes("multipart/form-data")]
-    [ApiExplorerSettings(IgnoreApi = true)]
-    [RequestSizeLimit(FileUploadService.MaxBytes + 1_048_576)]
-    public async Task<IActionResult> EditFromForm(long id, [FromForm] CompanyDealForm form, CancellationToken ct)
-    {
-        var resolved = await ResolveContractAndInstallmentsAsync(form, ct);
-        if (resolved.IsFailure) return Respond<CompanyDealDetailDto>(resolved.Error);
-        var (contractFilePublicId, installments) = resolved.Value;
-
-        var command = new EditCompanyDealCommand(
-            id, form.CounterpartyName,
-            form.Title ?? string.Empty, form.Details ?? string.Empty, form.TotalAmount,
-            form.StartDate, contractFilePublicId,
-            form.ApprovalSendDaysBefore, form.ApprovalResponseDays, form.ApprovalNotes,
-            form.PenaltyPercent, form.PenaltyGraceDays, form.PenaltyClauses,
-            form.WizardStep, installments);
-        return Respond(await Sender.Send(command, ct), "COMPANY_DEAL_UPDATED");
-    }
-
-    [HttpPost("{id:long}/submit")]
-    public async Task<IActionResult> Submit(long id, CancellationToken ct)
-        => Respond(await Sender.Send(new SubmitCompanyDealCommand(id), ct), "COMPANY_DEAL_SUBMITTED");
 
     [HttpPost("{id:long}/accept")]
     public async Task<IActionResult> Accept(long id, AcceptCompanyDealCommand command, CancellationToken ct)

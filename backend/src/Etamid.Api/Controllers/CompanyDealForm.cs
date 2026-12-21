@@ -1,7 +1,7 @@
 namespace Etamid.Api.Controllers;
 
 /// <summary>
-/// multipart/form-data body for creating/editing a company deal with the
+/// multipart/form-data body for creating a company deal with the
 /// contract attached in the same request: the deal fields plus an optional
 /// "contractFile" (jpg/png/webp/pdf, up to 10MB). "contractFilePublicId" is
 /// still accepted for a contract uploaded earlier via POST /uploads with
@@ -23,7 +23,6 @@ public sealed class CompanyDealForm
     public int? ApprovalResponseDays { get; set; }
     public string? ApprovalNotes { get; set; }
     public decimal? PenaltyPercent { get; set; }
-    public int? PenaltyGraceDays { get; set; }
     public string? PenaltyClauses { get; set; }
     public byte WizardStep { get; set; }
     public string? Installments { get; set; }

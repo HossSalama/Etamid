@@ -96,8 +96,8 @@ public class AdminUsersTests(EtamidFactory factory) : IClassFixture<EtamidFactor
         return (await Data(r)).GetProperty("id").GetInt64();
     }
 
-    /// <summary>A company deal in Draft (not finished). One installment, summing to the total.</summary>
-    private static async Task<long> CreateCompanyDealDraft(Party creator, Party counterparty)
+    /// <summary>A company deal in Pending (not finished). One installment, summing to the total.</summary>
+    private static async Task<long> CreateCompanyDeal(Party creator, Party counterparty)
     {
         var due = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)).ToString("yyyy-MM-dd");
         var r = await creator.Client!.PostAsJsonAsync("/api/v1/company-deals", new
@@ -300,7 +300,7 @@ public class AdminUsersTests(EtamidFactory factory) : IClassFixture<EtamidFactor
         var admin = await AdminTestKit.CreateAsync(factory, "admin.users.manage");
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var dealId = await CreateCompanyDealDraft(creator, counterparty);   // Draft: not finished
+        var dealId = await CreateCompanyDeal(creator, counterparty);   // Pending: not finished
 
         // both sides are blocked, creator and counterparty alike
         foreach (var party in new[] { creator, counterparty })
@@ -311,9 +311,7 @@ public class AdminUsersTests(EtamidFactory factory) : IClassFixture<EtamidFactor
         (await Db(db => db.Users.AsNoTracking().Where(u => u.Id == creator.Id).Select(u => u.Status).FirstAsync())).Should().Be(AccountStatus.Active);
         (await Db(db => db.AuditLogs.AsNoTracking().CountAsync(a => a.Action == "admin.user.delete" && a.EntityId == creator.Id))).Should().Be(0);
 
-        // submit + accept: Active is still not finished
-        var submit = await creator.Client!.PostAsJsonAsync($"/api/v1/company-deals/{dealId}/submit", new { });
-        (await Succeeded(submit)).Should().BeTrue(await submit.Content.ReadAsStringAsync());
+        // accept: Active is still not finished
         var accept = await counterparty.Client!.PostAsJsonAsync($"/api/v1/company-deals/{dealId}/accept", new { acceptTerms = true });
         (await Succeeded(accept)).Should().BeTrue(await accept.Content.ReadAsStringAsync());
 
@@ -327,10 +325,8 @@ public class AdminUsersTests(EtamidFactory factory) : IClassFixture<EtamidFactor
         var admin = await AdminTestKit.CreateAsync(factory, "admin.users.manage");
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        var dealId = await CreateCompanyDealDraft(creator, counterparty);
+        var dealId = await CreateCompanyDeal(creator, counterparty);
 
-        var submit = await creator.Client!.PostAsJsonAsync($"/api/v1/company-deals/{dealId}/submit", new { });
-        (await Succeeded(submit)).Should().BeTrue(await submit.Content.ReadAsStringAsync());
         // reason 13 is a company_reject_reason seed
         var reject = await counterparty.Client!.PostAsJsonAsync($"/api/v1/company-deals/{dealId}/reject", new { reasonId = 13, note = "no" });
         (await Succeeded(reject)).Should().BeTrue(await reject.Content.ReadAsStringAsync());

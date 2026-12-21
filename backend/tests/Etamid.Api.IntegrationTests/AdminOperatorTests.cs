@@ -154,7 +154,7 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
     private static string Due(int daysFromNow)
         => DateOnly.FromDateTime(DateTime.UtcNow.AddDays(daysFromNow)).ToString("yyyy-MM-dd");
 
-    /// <summary>A company-deal penalty in Applied status (10% of 1000, no grace days).</summary>
+    /// <summary>A company-deal penalty in Applied status (10% of 1000, fixed 30-day grace).</summary>
     private async Task<long> AppliedPenalty()
     {
         var creator = await NewCompany();
@@ -164,17 +164,16 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
         {
             counterpartyPhoneOrCode = counterparty.Phone, title = "Supply agreement", details = "Monthly supply",
             totalAmount = 1000m, startDate = Due(0), approvalSendDaysBefore = 7, approvalResponseDays = 3,
-            penaltyPercent = 10m, penaltyGraceDays = 0,
+            penaltyPercent = 10m,
             installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(0) } }
         });
         create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
         var dealId = (await Data(create)).GetProperty("id").GetInt64();
 
-        (await Post(creator.Client, $"/api/v1/company-deals/{dealId}/submit")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await Post(counterparty.Client, $"/api/v1/company-deals/{dealId}/accept", new { acceptTerms = true }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
-        factory.Clock.Advance(TimeSpan.FromDays(2));
+        factory.Clock.Advance(TimeSpan.FromDays(32)); // fixed 30-day grace
         try
         {
             using var scope = factory.Services.CreateScope();
