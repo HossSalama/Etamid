@@ -7,7 +7,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
 /**
  * Company deal success screen (deal success -company.png): shown after the
- * wizard creates AND submits the deal, so the counterparty is already
+ * wizard creates the deal as pending, so the buyer is already
  * notified by the time this screen shows ("وسيتم إشعار الطرف الآخر").
  * Design exact: the only button is "العودة الى الرئيسية" — the deal lives
  * on the home (upcoming list) and the deals list from here on.

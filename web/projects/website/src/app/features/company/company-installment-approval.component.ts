@@ -1,12 +1,12 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { DealsService, CompanyDealDetail, CompanyInstallment } from '../../core/services/deals.service';
+import { DealsService, CompanyDealDetail, CompanyInstallment, LookupItem } from '../../core/services/deals.service';
 import { AuthService } from '../../core/services/auth.service';
 import { LanguageService } from '../../core/services/language.service';
 import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
 
 /**
- * Payment approval screen (Payment approval.png): the counterparty reviews one
+ * Payment approval screen (Payment approval.png): the buyer reviews one
  * installment and approves it — or rejects it with a reason (the design's
  * step-3 note and the backend both require approve-or-reject-with-reason,
  * even though the screen itself shows only the approve button).
@@ -84,7 +84,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               }
             </section>
 
-            <!-- Notes card: the hint always shows; creator notes below it when present. -->
+            <!-- Notes card: the hint always shows; seller notes below it when present. -->
             <section class="figma-card">
               <h3 class="card-section-title">{{ lang.t('company_approval_notes_title') }}</h3>
               <p class="notes-text">{{ lang.t('company_approval_hint') }}</p>
@@ -110,18 +110,28 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
             @if (inst.availableActions.includes('reject')) {
               <div class="reject-block">
+                <select
+                  class="wizard-select"
+                  [value]="rejectReasonId() ?? ''"
+                  (change)="rejectReasonId.set($any($event.target).value === '' ? null : +$any($event.target).value)"
+                >
+                  <option value="">{{ lang.t('company_reject_reason') }}</option>
+                  @for (r of rejectReasons(); track r.id) {
+                    <option [value]="r.id">{{ r.name }}</option>
+                  }
+                </select>
                 <textarea
                   class="wizard-textarea"
                   rows="2"
                   maxlength="200"
-                  [placeholder]="lang.t('company_reject_reason')"
-                  [value]="rejectReason()"
-                  (input)="rejectReason.set($any($event.target).value)"
+                  [placeholder]="lang.t('company_reject_note')"
+                  [value]="rejectNote()"
+                  (input)="rejectNote.set($any($event.target).value)"
                 ></textarea>
                 <button
                   type="button"
                   class="btn-figma-primary btn-figma-outline"
-                  [disabled]="isBusy() || !rejectReason().trim()"
+                  [disabled]="isBusy() || rejectReasonId() === null"
                   (click)="reject()"
                 >
                   {{ lang.t('company_reject_installment_btn') }}
@@ -313,6 +323,21 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
       flex-direction: column;
       gap: 0.75rem;
     }
+    .wizard-select {
+      width: 100%;
+      min-height: 48px;
+      border: 1px solid #d1d5db;
+      border-radius: 12px;
+      padding: 0.6rem 0.85rem;
+      font-family: inherit;
+      font-size: 0.9rem;
+      background: #ffffff;
+      outline: none;
+      &:focus {
+        border-color: #eb5757;
+        box-shadow: 0 0 0 3px rgba(235, 87, 87, 0.14);
+      }
+    }
     .wizard-textarea {
       width: 100%;
       min-height: 64px;
@@ -355,7 +380,9 @@ export class CompanyInstallmentApprovalComponent implements OnInit {
   protected readonly isLoading = signal(true);
   protected readonly isBusy = signal(false);
   protected readonly error = signal('');
-  protected readonly rejectReason = signal('');
+  protected readonly rejectReasons = signal<LookupItem[]>([]);
+  protected readonly rejectReasonId = signal<number | null>(null);
+  protected readonly rejectNote = signal('');
 
   private dealId = 0;
   private installmentId = 0;
@@ -367,6 +394,10 @@ export class CompanyInstallmentApprovalComponent implements OnInit {
     }
     this.dealId = Number(this.route.snapshot.paramMap.get('id'));
     this.installmentId = Number(this.route.snapshot.paramMap.get('installmentId'));
+    this.dealsService.getLookups('installment-reject-reasons').subscribe({
+      next: (res) => this.rejectReasons.set(res.data ?? []),
+      error: () => {},
+    });
     this.dealsService.getCompanyDeal(this.dealId).subscribe({
       next: (res) => {
         const d = res.data ?? null;
@@ -419,11 +450,13 @@ export class CompanyInstallmentApprovalComponent implements OnInit {
   }
 
   protected reject(): void {
-    const reason = this.rejectReason().trim();
-    if (!reason) return;
+    const reasonId = this.rejectReasonId();
+    if (reasonId === null) return;
     this.error.set('');
     this.isBusy.set(true);
-    this.dealsService.rejectInstallment(this.dealId, this.installmentId, reason).subscribe({
+    this.dealsService.rejectInstallment(
+      this.dealId, this.installmentId, reasonId, this.rejectNote().trim() || undefined,
+    ).subscribe({
       next: () => this.goBack(),
       error: () => {
         this.isBusy.set(false);

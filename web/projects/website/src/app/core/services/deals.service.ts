@@ -353,13 +353,16 @@ export interface CreateCompanyDealRequest {
   installments: CompanyInstallmentInput[];
 }
 
+export type CompanyDealRole = 'seller' | 'buyer';
+export type CompanyInstallmentStatus = 'upcoming' | 'awaiting_approval' | 'paid';
+
 export interface CompanyInstallment {
   id: number;
   order: number;
   label: string | null;
   amount: number;
   dueDate: string;
-  status: string;
+  status: CompanyInstallmentStatus;
   approvalRequestedAt: string | null;
   approvalDeadlineAt: string | null;
   approvedAt: string | null;
@@ -393,10 +396,12 @@ export interface CompanyDealSummary {
   totalAmount: number;
   currency: string;
   status: string;
-  role: string;
+  role: CompanyDealRole;
   startDate: string;
   createdAt: string;
   availableActions: string[];
+  completedAt: string | null;
+  supportWhatsapp: string | null;
 }
 
 export interface CompanyDealDetail extends CompanyDealSummary {
@@ -415,7 +420,6 @@ export interface CompanyDealDetail extends CompanyDealSummary {
   rejectNote: string | null;
   submittedAt: string | null;
   acceptedAt: string | null;
-  completedAt: string | null;
   installments: CompanyInstallment[];
   penalties: CompanyPenalty[];
 }
@@ -437,13 +441,15 @@ export interface CompanyDealsHome {
   totalEntitlements: number;
   activeDealsCount: number;
   upcomingInstallments: CompanyUpcomingInstallment[];
-  // List tab counts on the deals visible to me (a counterparty never sees
-  // drafts, so her "new" count is Pending deals only).
+  // List tab counts. "new" is buyer-only: pending deals waiting for my
+  // acceptance as buyer. A seller's sent pending deals are listed with
+  // status=pending&role=seller instead.
   tabNewCount: number;
   tabActiveCount: number;
   tabCompletedCount: number;
-  // Deals that need MY action right now (my unsent drafts, Pending deals
-  // where I am the counterparty, installments awaiting my approval).
+  // Deals that need MY action right now (pending deals where I am the
+  // buyer, installments awaiting my approval, rejected installments I
+  // can send for approval again as seller).
   needsAttentionCount: number;
 }
 
@@ -451,6 +457,7 @@ export interface InstallmentFundSession {
   paymentId: string;
   companyDealId: number;
   installmentId: number;
+  dealStatus: string;
   status: string;
   amount: number;
   currency: string;
@@ -805,14 +812,36 @@ export class DealsService {
   }
 
   // ---------- Company deals ----------
-  getCompanyDeals(status?: string, page = 1, pageSize = 20, tab?: string): Observable<ApiResponse<CompanyDealSummary[]>> {
+  getCompanyDeals(
+    status?: string,
+    page = 1,
+    pageSize = 20,
+    tab?: string,
+    role?: CompanyDealRole,
+  ): Observable<ApiResponse<CompanyDealSummary[]>> {
     return this.http.get<ApiResponse<CompanyDealSummary[]>>(`${this.baseUrl}/company-deals`, {
-      params: { ...(status ? { status } : {}), ...(tab ? { tab } : {}), page, pageSize },
+      params: {
+        ...(status ? { status } : {}),
+        ...(tab ? { tab } : {}),
+        ...(role ? { role } : {}),
+        page,
+        pageSize,
+      },
     });
   }
 
   getCompanyDealsHome(): Observable<ApiResponse<CompanyDealsHome>> {
     return this.http.get<ApiResponse<CompanyDealsHome>>(`${this.baseUrl}/company-deals/home`);
+  }
+
+  getCompanyUpcomingInstallments(
+    page = 1,
+    pageSize = 20,
+  ): Observable<ApiResponse<CompanyUpcomingInstallment[]>> {
+    return this.http.get<ApiResponse<CompanyUpcomingInstallment[]>>(
+      `${this.baseUrl}/company-deals/upcoming-installments`,
+      { params: { page, pageSize } },
+    );
   }
 
   downloadCompanyEContract(id: number): Observable<Blob> {
@@ -825,14 +854,6 @@ export class DealsService {
 
   createCompanyDeal(request: CreateCompanyDealRequest): Observable<ApiResponse<CompanyDealDetail>> {
     return this.http.post<ApiResponse<CompanyDealDetail>>(`${this.baseUrl}/company-deals`, request);
-  }
-
-  updateCompanyDeal(id: number, request: CreateCompanyDealRequest): Observable<ApiResponse<CompanyDealDetail>> {
-    return this.http.put<ApiResponse<CompanyDealDetail>>(`${this.baseUrl}/company-deals/${id}`, request);
-  }
-
-  submitCompanyDeal(id: number): Observable<ApiResponse<CompanyDealDetail>> {
-    return this.http.post<ApiResponse<CompanyDealDetail>>(`${this.baseUrl}/company-deals/${id}/submit`, {});
   }
 
   acceptCompanyDeal(id: number): Observable<ApiResponse<CompanyDealDetail>> {
@@ -860,9 +881,15 @@ export class DealsService {
       `${this.baseUrl}/company-deals/${dealId}/installments/${installmentId}/approve`, {});
   }
 
-  rejectInstallment(dealId: number, installmentId: number, reason: string): Observable<ApiResponse<CompanyDealDetail>> {
+  rejectInstallment(
+    dealId: number,
+    installmentId: number,
+    reasonId: number,
+    note?: string,
+  ): Observable<ApiResponse<CompanyDealDetail>> {
     return this.http.post<ApiResponse<CompanyDealDetail>>(
-      `${this.baseUrl}/company-deals/${dealId}/installments/${installmentId}/reject`, { reason });
+      `${this.baseUrl}/company-deals/${dealId}/installments/${installmentId}/reject`,
+      { reasonId, ...(note ? { note } : {}) });
   }
 
   fundInstallment(dealId: number, installmentId: number): Observable<ApiResponse<InstallmentFundSession>> {

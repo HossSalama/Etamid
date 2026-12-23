@@ -7,7 +7,9 @@ import { AppHeaderComponent } from '../../core/components/app-header/app-header.
 import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
 
 /**
- * Company deals list: the deals the user created or is the counterparty of.
+ * Company deals list. The design tabs are new/active/completed; "new" is
+ * buyer-only in the backend, so sent pending deals get their own filter
+ * (status=pending&role=seller) instead of disappearing for the seller.
  */
 @Component({
   selector: 'app-company-deals',
@@ -68,7 +70,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
           <div class="company-grid">
             @for (deal of deals(); track deal.id) {
               <a class="app-card company-card" [routerLink]="['/company-deals', deal.id]">
-                <div class="company-card-date">{{ deal.startDate }}</div>
+                <div class="company-card-date">{{ deal.startDate }} · {{ lang.t('company_role_' + deal.role) }}</div>
                 <div class="company-card-header">
                   <div class="company-card-title-group">
                     <strong class="company-deal-title">{{ deal.counterpartyName }}</strong>
@@ -316,13 +318,17 @@ export class CompanyDealsComponent implements OnInit {
 
   protected readonly deals = signal<CompanyDealSummary[]>([]);
   protected readonly isLoading = signal(true);
-  protected readonly tabFilter = signal<'new' | 'active' | 'completed'>('active');
-  // Per-tab deal counts, from the company home aggregates (a counterparty
-  // never sees drafts, so her "new" count is Pending deals only). Null
-  // until loaded, so no count renders before the real numbers arrive.
-  protected readonly tabCounts = signal<{ new: number; active: number; completed: number } | null>(null);
+  protected readonly tabFilter = signal<'new' | 'active' | 'completed' | 'pending_seller'>('active');
+  // Per-tab deal counts. New/active/completed come from the company home
+  // aggregates ("new" is buyer-only pending); the seller pending count is
+  // read from the pending+seller list total. Null until loaded, so no
+  // count renders before the real numbers arrive.
+  protected readonly tabCounts = signal<{
+    new: number; active: number; completed: number; pending_seller: number;
+  } | null>(null);
   protected readonly hasMore = signal(false);
-  protected readonly tabs: ('new' | 'active' | 'completed')[] = ['new', 'active', 'completed'];
+  protected readonly tabs: ('new' | 'active' | 'completed' | 'pending_seller')[] =
+    ['new', 'active', 'completed', 'pending_seller'];
   private page = 1;
 
   ngOnInit(): void {
@@ -333,7 +339,9 @@ export class CompanyDealsComponent implements OnInit {
     // The home "needs attention" banner links here with ?tab=new, so the
     // deal waiting for the user is the one on screen.
     const tab = this.route.snapshot.queryParamMap.get('tab');
-    if (tab === 'new' || tab === 'active' || tab === 'completed') this.tabFilter.set(tab);
+    if (tab === 'new' || tab === 'active' || tab === 'completed' || tab === 'pending_seller') {
+      this.tabFilter.set(tab);
+    }
     this.load();
     this.loadTabCounts();
   }
@@ -342,7 +350,7 @@ export class CompanyDealsComponent implements OnInit {
     return this.auth.currentUser()?.name ?? '';
   }
 
-  protected tabCount(t: 'new' | 'active' | 'completed'): number {
+  protected tabCount(t: 'new' | 'active' | 'completed' | 'pending_seller'): number {
     return this.tabCounts()?.[t] ?? 0;
   }
 
@@ -350,10 +358,20 @@ export class CompanyDealsComponent implements OnInit {
     this.dealsService.getCompanyDealsHome().subscribe({
       next: (res) => {
         if (res.success && res.data) {
-          this.tabCounts.set({
-            new: res.data.tabNewCount,
-            active: res.data.tabActiveCount,
-            completed: res.data.tabCompletedCount,
+          const home = res.data;
+          this.dealsService.getCompanyDeals('pending', 1, 1, undefined, 'seller').subscribe({
+            next: (pending) => this.tabCounts.set({
+              new: home.tabNewCount,
+              active: home.tabActiveCount,
+              completed: home.tabCompletedCount,
+              pending_seller: pending.meta?.total ?? 0,
+            }),
+            error: () => this.tabCounts.set({
+              new: home.tabNewCount,
+              active: home.tabActiveCount,
+              completed: home.tabCompletedCount,
+              pending_seller: 0,
+            }),
           });
         }
       },
@@ -361,7 +379,7 @@ export class CompanyDealsComponent implements OnInit {
     });
   }
 
-  protected filterTab(tab: 'new' | 'active' | 'completed'): void {
+  protected filterTab(tab: 'new' | 'active' | 'completed' | 'pending_seller'): void {
     this.tabFilter.set(tab);
     this.page = 1;
     this.load();
@@ -389,7 +407,10 @@ export class CompanyDealsComponent implements OnInit {
 
   private load(append = false): void {
     this.isLoading.set(true);
-    this.dealsService.getCompanyDeals(undefined, this.page, 20, this.tabFilter()).subscribe({
+    const request = this.tabFilter() === 'pending_seller'
+      ? this.dealsService.getCompanyDeals('pending', this.page, 20, undefined, 'seller')
+      : this.dealsService.getCompanyDeals(undefined, this.page, 20, this.tabFilter());
+    request.subscribe({
       next: (res) => {
         const items = res.data ?? [];
         this.deals.set(append ? [...this.deals(), ...items] : items);

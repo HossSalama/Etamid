@@ -1,6 +1,8 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { Observable } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DealsService, CompanyDealDetail, CompanyInstallment, LookupItem } from '../../core/services/deals.service';
+import { ApiResponse } from '../../core/models/api-response.model';
 import { AuthService } from '../../core/services/auth.service';
 import { LanguageService } from '../../core/services/language.service';
 import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.component';
@@ -43,7 +45,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
           <section class="figma-card company-card">
             <div class="company-info-block">
               <h2 class="company-main-name">{{ d.counterpartyName }}</h2>
-              <p class="company-sub-title">{{ d.title }}</p>
+              <p class="company-sub-title">{{ d.title }} · {{ lang.t('company_role_' + d.role) }}</p>
             </div>
             <div class="company-code-pill">
               <span class="code-number">{{ d.number }}</span>
@@ -101,11 +103,26 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                       <span>{{ fmtDate(inst.dueDate) }}</span>
                     </div>
                     <div class="inst-cell inst-status">
-                      <span class="status-pill" [class]="installmentPillClass(inst.status)">
+                      <span class="status-pill" [class]="installmentPillClass(inst)">
                         {{ installmentStatusLabel(inst.status) }}
                       </span>
                     </div>
                   </div>
+                  @if (inst.approvedAt) {
+                    <div class="inst-penalty-line">
+                      {{ lang.t('company_inst_approved') }}: {{ fmtDate(inst.approvedAt) }}
+                    </div>
+                  }
+                  @if (inst.isFunded && inst.status !== 'paid') {
+                    <div class="inst-penalty-line">
+                      {{ lang.t('company_funded') }}
+                    </div>
+                  }
+                  @if (isOverdue(inst)) {
+                    <div class="inst-penalty-line">
+                      {{ lang.t('company_inst_overdue_label') }}
+                    </div>
+                  }
                   @if (inst.penaltyAmount) {
                     <div class="inst-penalty-line">
                       {{ lang.t('company_penalty_applied') }}: {{ inst.penaltyAmount.toLocaleString() }} {{ lang.t('home_sar') }}
@@ -116,7 +133,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                       {{ lang.t('company_reject_reason') }}: {{ inst.rejectionReason }}
                     </div>
                   }
-                  @if (inst.availableActions.length) {
+                  @if (inst.availableActions.length || (d.availableActions.includes('fund') && inst.status !== 'paid' && !inst.isFunded)) {
                     <div class="inst-actions">
                       @if (inst.availableActions.includes('request_approval')) {
                         <button type="button" class="btn btn-sm btn-outline-coral" (click)="requestApproval(inst)">
@@ -142,19 +159,29 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                   }
                   @if (rejectInstallmentId() === inst.id) {
                     <div class="reject-panel">
+                      <select
+                        class="wizard-select"
+                        [value]="rejectInstallmentReasonId() ?? ''"
+                        (change)="rejectInstallmentReasonId.set($any($event.target).value === '' ? null : +$any($event.target).value)"
+                      >
+                        <option value="">{{ lang.t('company_reject_reason') }}</option>
+                        @for (r of installmentRejectReasons(); track r.id) {
+                          <option [value]="r.id">{{ r.name }}</option>
+                        }
+                      </select>
                       <textarea
                         class="wizard-textarea"
                         rows="2"
                         maxlength="200"
-                        [placeholder]="lang.t('company_reject_reason')"
-                        [value]="rejectInstallmentReason()"
-                        (input)="rejectInstallmentReason.set($any($event.target).value)"
+                        [placeholder]="lang.t('company_reject_note')"
+                        [value]="rejectInstallmentNote()"
+                        (input)="rejectInstallmentNote.set($any($event.target).value)"
                       ></textarea>
                       <div class="reject-panel-actions">
                         <button
                           type="button"
                           class="btn btn-sm btn-black"
-                          [disabled]="!rejectInstallmentReason().trim()"
+                          [disabled]="rejectInstallmentReasonId() === null"
                           (click)="confirmRejectInstallment(inst)"
                         >
                           {{ lang.t('company_reject_installment') }}
@@ -230,10 +257,9 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
             {{ lang.t('company_econtract') }}
           </button>
 
-          <!-- 8. Deal actions, driven by the backend's availableActions.
-               Design exact: only the counterparty's accept/reject live here.
-               No submit/edit/cancel buttons — create auto-submits (wizard),
-               and the design has no edit or cancel on the detail screen. -->
+          <!-- 8. Deal actions, driven by the backend's availableActions:
+               buyer accept/reject while pending, seller cancel while the
+               buyer has not accepted yet. -->
           @if (d.availableActions.includes('accept')) {
             <label class="accept-terms-row">
               <input type="checkbox" [checked]="acceptTerms()" (change)="acceptTerms.set($any($event.target).checked)" />
@@ -272,6 +298,25 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                     {{ lang.t('company_reject') }}
                   </button>
                   <button type="button" class="btn btn-sm btn-outline-coral" (click)="toggleRejectDeal()">
+                    {{ lang.t('company_installment_cancel') }}
+                  </button>
+                </div>
+              </div>
+            }
+          }
+          @if (d.availableActions.includes('cancel')) {
+            @if (!showCancel()) {
+              <button type="button" class="btn-figma-primary btn-figma-outline" (click)="showCancel.set(true)">
+                {{ lang.t('company_cancel') }}
+              </button>
+            } @else {
+              <div class="reject-panel">
+                <p class="penalty-text-body">{{ lang.t('company_cancel_confirm_text') }}</p>
+                <div class="reject-panel-actions">
+                  <button type="button" class="btn btn-sm btn-black" (click)="confirmCancel()">
+                    {{ lang.t('company_confirm_cancel') }}
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-coral" (click)="showCancel.set(false)">
                     {{ lang.t('company_installment_cancel') }}
                   </button>
                 </div>
@@ -761,12 +806,15 @@ export class CompanyDealDetailComponent implements OnInit {
   protected readonly isLoading = signal(true);
   protected readonly error = signal('');
   protected readonly rejectReasons = signal<LookupItem[]>([]);
+  protected readonly installmentRejectReasons = signal<LookupItem[]>([]);
   protected readonly acceptTerms = signal(false);
   protected readonly showRejectDeal = signal(false);
   protected readonly rejectReasonId = signal<number | null>(null);
   protected readonly rejectNote = signal('');
   protected readonly rejectInstallmentId = signal<number | null>(null);
-  protected readonly rejectInstallmentReason = signal('');
+  protected readonly rejectInstallmentReasonId = signal<number | null>(null);
+  protected readonly rejectInstallmentNote = signal('');
+  protected readonly showCancel = signal(false);
   protected readonly fundingId = signal<number | null>(null);
 
   protected dealId = 0;
@@ -780,6 +828,10 @@ export class CompanyDealDetailComponent implements OnInit {
     this.load();
     this.dealsService.getLookups('company-reject-reasons').subscribe({
       next: (res) => this.rejectReasons.set(res.data ?? []),
+      error: () => {},
+    });
+    this.dealsService.getLookups('installment-reject-reasons').subscribe({
+      next: (res) => this.installmentRejectReasons.set(res.data ?? []),
       error: () => {},
     });
   }
@@ -812,44 +864,38 @@ export class CompanyDealDetailComponent implements OnInit {
       : `Installment ${index + 1}`;
   }
 
-  /** Design labels for the 7 backend installment statuses. */
-  protected installmentStatusLabel(status: string): string {
+  /** The API exposes three design installment states only. */
+  protected installmentStatusLabel(status: CompanyInstallment['status']): string {
     switch (status) {
       case 'paid':
         return `• ${this.lang.t('company_inst_paid_label')}`;
       case 'awaiting_approval':
         return `• ${this.lang.t('company_inst_awaiting_label')}`;
-      case 'scheduled':
-      case 'approved':
-        return `• ${this.lang.t('company_inst_upcoming_label')}`;
-      case 'rejected':
-        return `• ${this.lang.t('company_inst_rejected_label')}`;
-      case 'overdue':
-        return `• ${this.lang.t('company_inst_overdue_label')}`;
-      case 'penalty_applied':
-        return `• ${this.lang.t('company_inst_penalty_label')}`;
-      default:
+      case 'upcoming':
         return `• ${this.lang.t('company_inst_upcoming_label')}`;
     }
   }
 
-  protected installmentPillClass(status: string): string {
-    switch (status) {
+  protected isOverdue(inst: CompanyInstallment): boolean {
+    if (inst.status === 'paid') return false;
+    const today = new Date();
+    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    return inst.dueDate < todayKey;
+  }
+
+  protected installmentPillClass(inst: CompanyInstallment): string {
+    if (inst.penaltyAmount) return 'pill-penalty';
+    if (inst.rejectionReason) return 'pill-rejected';
+    if (this.isOverdue(inst)) return 'pill-overdue';
+    switch (inst.status) {
       case 'paid':
         return 'pill-paid';
       case 'awaiting_approval':
         return 'pill-pending';
-      case 'rejected':
-        return 'pill-rejected';
-      case 'overdue':
-        return 'pill-overdue';
-      case 'penalty_applied':
-        return 'pill-penalty';
-      default:
+      case 'upcoming':
         return 'pill-upcoming';
     }
   }
-
   protected dealStatusBadge(status: string): string {
     switch (status) {
       case 'active':
@@ -892,7 +938,8 @@ export class CompanyDealDetailComponent implements OnInit {
 
   protected toggleRejectInstallment(installmentId: number): void {
     this.rejectInstallmentId.set(this.rejectInstallmentId() === installmentId ? null : installmentId);
-    this.rejectInstallmentReason.set('');
+    this.rejectInstallmentReasonId.set(null);
+    this.rejectInstallmentNote.set('');
   }
 
   protected toggleRejectDeal(): void {
@@ -914,7 +961,7 @@ export class CompanyDealDetailComponent implements OnInit {
     });
   }
 
-  private refresh(action: (id: number) => ReturnType<DealsService['submitCompanyDeal']>): void {
+  private refresh(action: (id: number) => Observable<ApiResponse<CompanyDealDetail>>): void {
     this.error.set('');
     action(this.dealId).subscribe({
       next: (res) => {
@@ -925,7 +972,7 @@ export class CompanyDealDetailComponent implements OnInit {
     });
   }
 
-  private refreshInstallment(action: (dealId: number, installmentId: number) => ReturnType<DealsService['submitCompanyDeal']>, installmentId: number): void {
+  private refreshInstallment(action: (dealId: number, installmentId: number) => Observable<ApiResponse<CompanyDealDetail>>, installmentId: number): void {
     this.error.set('');
     action(this.dealId, installmentId).subscribe({
       next: (res) => {
@@ -957,18 +1004,26 @@ export class CompanyDealDetailComponent implements OnInit {
   }
 
   protected confirmRejectInstallment(inst: CompanyInstallment): void {
-    const reason = this.rejectInstallmentReason().trim();
-    if (!reason) return;
+    const reasonId = this.rejectInstallmentReasonId();
+    if (reasonId === null) return;
     this.error.set('');
-    this.dealsService.rejectInstallment(this.dealId, inst.id, reason).subscribe({
+    this.dealsService.rejectInstallment(
+      this.dealId, inst.id, reasonId, this.rejectInstallmentNote().trim() || undefined,
+    ).subscribe({
       next: (res) => {
         if (res.data) this.deal.set(res.data);
         else this.load();
         this.rejectInstallmentId.set(null);
-        this.rejectInstallmentReason.set('');
+        this.rejectInstallmentReasonId.set(null);
+        this.rejectInstallmentNote.set('');
       },
       error: () => this.error.set(this.lang.t('company_error')),
     });
+  }
+
+  protected confirmCancel(): void {
+    this.showCancel.set(false);
+    this.refresh((id) => this.dealsService.cancelCompanyDeal(id));
   }
 
   protected fund(inst: CompanyInstallment): void {

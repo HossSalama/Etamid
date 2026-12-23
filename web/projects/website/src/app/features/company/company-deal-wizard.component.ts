@@ -1,7 +1,7 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, filter, map, merge, of, switchMap } from 'rxjs';
-import { ActivatedRoute, Router } from '@angular/router';
+import { Router } from '@angular/router';
 import {
   DealsService, CompanyInstallmentInput, CreateCompanyDealRequest, Counterparty,
 } from '../../core/services/deals.service';
@@ -13,10 +13,10 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 /**
  * Company deal wizard: 5 steps exactly like the design —
  * 1 details, 2 schedule, 3 approval settings, 4 penalty, 5 review —
- * then a success screen. Create auto-submits: the deal is created and
- * submitted in one save, so it is Pending and the counterparty is notified
- * at creation (the design success text promises "وسيتم إشعار الطرف الآخر").
- * There is no submit button on the detail page anymore.
+ * then a success screen. Create is the whole send: the backend creates
+ * the deal as Pending and notifies the buyer in the same call (the design
+ * success text promises "وسيتم إشعار الطرف الآخر"). There is no draft,
+ * submit, or edit step anymore.
  */
 @Component({
   selector: 'app-company-deal-wizard',
@@ -25,7 +25,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
   template: `
     <div class="app-screen company-page">
       <app-header
-        [title]="editId() ? lang.t('company_edit') : lang.t('home_create_deal')"
+        [title]="lang.t('home_create_deal')"
         backUrl="/company-deals"
       />
 
@@ -53,12 +53,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
           }
         </ol>
 
-        @if (isLoading()) {
-          <div class="app-card text-center" style="padding: 2.5rem; text-align: center;">
-            <p>{{ lang.t('company_loading') }}</p>
-          </div>
-        } @else {
-          <form class="app-card wizard-card" (submit)="$event.preventDefault()">
+        <form class="app-card wizard-card" (submit)="$event.preventDefault()">
             <!-- ============ STEP 1: details ============ -->
             @if (step() === 1) {
               <div class="wizard-field">
@@ -85,10 +80,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
 
               <div class="wizard-field">
                 <label class="wizard-label">{{ lang.t('company_phone_field') }}</label>
-                @if (editId()) {
-                  <input type="text" class="wizard-input" [value]="counterparty()" readonly />
-                } @else {
-                  <div class="wizard-lookup-row">
+                <div class="wizard-lookup-row">
                     <input
                       type="text"
                       class="wizard-input"
@@ -154,11 +146,10 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                       }
                     </div>
                   }
-                  @if (lookupError()) {
-                    <div class="badge badge-danger" role="alert" style="margin-top: 0.5rem; padding: 0.4rem 0.8rem;">
-                      {{ lang.t('deal_lookup_error') }}
-                    </div>
-                  }
+                @if (lookupError()) {
+                  <div class="badge badge-danger" role="alert" style="margin-top: 0.5rem; padding: 0.4rem 0.8rem;">
+                    {{ lang.t('deal_lookup_error') }}
+                  </div>
                 }
               </div>
 
@@ -211,8 +202,6 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                 />
                 @if (contractFileName()) {
                   <span class="badge badge-success" style="margin-top: 0.35rem; width: fit-content;">✓ {{ contractFileName() }}</span>
-                } @else if (editId() && hasContract()) {
-                  <span class="badge badge-neutral" style="margin-top: 0.35rem; width: fit-content;">{{ lang.t('company_contract_attached') }}</span>
                 }
               </div>
             }
@@ -333,17 +322,8 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                 />
               </div>
 
-              <div class="wizard-field">
-                <label class="wizard-label">{{ lang.t('company_penalty_grace') }}</label>
-                <input
-                  type="number"
-                  class="wizard-input"
-                  dir="ltr"
-                  min="0"
-                  max="365"
-                  [value]="penaltyGrace() ?? ''"
-                  (input)="penaltyGrace.set($any($event.target).value === '' ? null : +$any($event.target).value)"
-                />
+              <div class="wizard-info-box">
+                {{ lang.t('company_penalty_grace_fixed') }}
               </div>
 
               <div class="wizard-field">
@@ -372,7 +352,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                 <div class="review-row"><span>{{ lang.t('company_details_field') }}:</span><strong>{{ details() }}</strong></div>
                 <div class="review-row"><span>{{ lang.t('company_total_field') }}:</span><strong>{{ total().toLocaleString() }} {{ lang.t('home_sar') }}</strong></div>
                 <div class="review-row"><span>{{ lang.t('company_start_field') }}:</span><strong>{{ startDate() }}</strong></div>
-                <div class="review-row"><span>{{ lang.t('company_contract') }}:</span><strong>{{ contractFileName() || (hasContract() ? lang.t('company_contract_attached') : lang.t('company_contract_not_attached')) }}</strong></div>
+                <div class="review-row"><span>{{ lang.t('company_contract') }}:</span><strong>{{ contractFileName() || lang.t('company_contract_not_attached') }}</strong></div>
               </section>
 
               <section class="review-card">
@@ -394,6 +374,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
               <section class="review-card">
                 <h4>{{ lang.t('company_penalty_title') }}</h4>
                 <p class="review-text">{{ penaltyPercent() ?? 0 }}% {{ lang.t('company_penalty_of_total') }}</p>
+                <p class="review-text">{{ lang.t('company_penalty_grace_fixed') }}</p>
                 @if (penaltyClauses()) {
                   <p class="review-text">{{ penaltyClauses() }}</p>
                 }
@@ -428,8 +409,7 @@ import { BottomNavComponent } from '../../core/components/bottom-nav/bottom-nav.
                 </button>
               </div>
             }
-          </form>
-        }
+        </form>
       </main>
 
       <!-- Add-installment modal (design: amount + due date window) -->
@@ -786,7 +766,6 @@ export class CompanyDealWizardComponent implements OnInit {
   private readonly dealsService = inject(DealsService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
-  private readonly route = inject(ActivatedRoute);
   protected readonly lang = inject(LanguageService);
 
   protected readonly steps = [
@@ -797,15 +776,9 @@ export class CompanyDealWizardComponent implements OnInit {
     { n: 5, key: 'company_step_review' },
   ];
 
-  protected readonly isLoading = signal(false);
   protected readonly isSaving = signal(false);
   protected readonly error = signal('');
   protected readonly step = signal(1);
-  protected readonly editId = signal<number | null>(null);
-  // Id of the deal this wizard created in this session. Set once create
-  // succeeds; a later save retries the SUBMIT only, never a second create.
-  protected readonly createdDealId = signal<number | null>(null);
-  protected readonly hasContract = signal(false);
   protected readonly counterpartyName = signal('');
   protected readonly counterparty = signal('');
   protected readonly counterpartyPreview = signal<Counterparty | null>(null);
@@ -825,7 +798,6 @@ export class CompanyDealWizardComponent implements OnInit {
   protected readonly approvalResponse = signal<number | null>(null);
   protected readonly approvalNotes = signal('');
   protected readonly penaltyPercent = signal<number | null>(null);
-  protected readonly penaltyGrace = signal<number | null>(null);
   protected readonly penaltyClauses = signal('');
   protected readonly installments = signal<CompanyInstallmentInput[]>([]);
   protected readonly showAddModal = signal(false);
@@ -837,8 +809,7 @@ export class CompanyDealWizardComponent implements OnInit {
     // Live company-counterparty search: typing is debounced, the lookup
     // button is immediate, and switchMap cancels a slower earlier request
     // so stale results can never overwrite newer ones. The endpoint
-    // returns a list; nothing is auto-selected. Edit mode never searches
-    // (the field is readonly there and lookup() guards on editId).
+    // returns a list; nothing is auto-selected.
     merge(
       this.counterpartySearchRequests.pipe(filter((r) => !r.immediate), debounceTime(300)),
       this.counterpartySearchRequests.pipe(filter((r) => r.immediate)),
@@ -846,7 +817,7 @@ export class CompanyDealWizardComponent implements OnInit {
       .pipe(
         map((r) => r.q.trim()),
         switchMap((q) => {
-          if (q.length < 2 || this.editId()) return of(null);
+          if (q.length < 2) return of(null);
           this.isLookingUp.set(true);
           return this.dealsService.lookupSeller(q, true).pipe(
             map((response) => ({ response })),
@@ -878,48 +849,16 @@ export class CompanyDealWizardComponent implements OnInit {
       void this.router.navigate(['/auth/login']);
       return;
     }
-    const id = this.route.snapshot.paramMap.get('id');
-    if (id) {
-      this.editId.set(Number(id));
-      this.isLoading.set(true);
-      this.dealsService.getCompanyDeal(Number(id)).subscribe({
-        next: (res) => {
-          const d = res.data;
-          if (d) {
-            this.counterpartyName.set(d.counterpartyName);
-            this.counterparty.set(d.counterpartyPhone ?? '');
-            this.hasContract.set(d.hasContract);
-            this.title.set(d.title);
-            this.details.set(d.details);
-            this.total.set(d.totalAmount);
-            this.startDate.set(d.startDate);
-            this.approvalSend.set(d.approvalSendDaysBefore);
-            this.approvalResponse.set(d.approvalResponseDays);
-            this.approvalNotes.set(d.approvalNotes ?? '');
-            this.penaltyPercent.set(d.penaltyPercent);
-            this.penaltyGrace.set(d.penaltyGraceDays);
-            this.penaltyClauses.set(d.penaltyClauses ?? '');
-            this.installments.set(d.installments.map((i) => ({ label: i.label, amount: i.amount, dueDate: i.dueDate })));
-          }
-          this.isLoading.set(false);
-        },
-        error: () => this.isLoading.set(false),
-      });
-    } else {
-      // Create mode: grace defaults to 30 days (still editable on step 4).
-      this.penaltyGrace.set(30);
-      const fromProduct = (history.state as {
-        fromProduct?: { sellerCode: string; name: string; description: string | null; price: number };
-      }).fromProduct;
-      if (fromProduct) {
-        this.counterparty.set(fromProduct.sellerCode);
-        this.title.set(fromProduct.name);
-        this.details.set((fromProduct.description ?? '').slice(0, 200));
-        this.total.set(fromProduct.price);
-      }
+    const fromProduct = (history.state as {
+      fromProduct?: { sellerCode: string; name: string; description: string | null; price: number };
+    }).fromProduct;
+    if (fromProduct) {
+      this.counterparty.set(fromProduct.sellerCode);
+      this.title.set(fromProduct.name);
+      this.details.set((fromProduct.description ?? '').slice(0, 200));
+      this.total.set(fromProduct.price);
     }
   }
-
   protected installmentsSum(): number {
     return this.installments().reduce((acc, i) => acc + (i.amount || 0), 0);
   }
@@ -996,7 +935,7 @@ export class CompanyDealWizardComponent implements OnInit {
 
   protected lookup(): void {
     const q = this.counterparty().trim();
-    if (q.length < 2 || this.editId()) return;
+    if (q.length < 2) return;
     this.counterpartyPreview.set(null);
     this.lookupError.set(false);
     this.counterpartySearchRequests.next({ q, immediate: true });
@@ -1020,7 +959,6 @@ export class CompanyDealWizardComponent implements OnInit {
         if (res.data?.fileId) {
           this.contractFileId.set(res.data.fileId);
           this.contractFileName.set(file.name);
-          this.hasContract.set(true);
         }
       },
       error: () => this.error.set(this.lang.t('company_error')),
@@ -1060,6 +998,7 @@ export class CompanyDealWizardComponent implements OnInit {
   }
 
   protected save(): void {
+    if (this.isSaving()) return;
     this.error.set('');
     this.isSaving.set(true);
     const request: CreateCompanyDealRequest = {
@@ -1074,66 +1013,24 @@ export class CompanyDealWizardComponent implements OnInit {
       approvalResponseDays: this.approvalResponse(),
       approvalNotes: this.approvalNotes().trim() || null,
       penaltyPercent: this.penaltyPercent(),
-      penaltyGraceDays: this.penaltyGrace(),
+      // Kept in the request model as-is; the backend grace is fixed at
+      // 30 days, so the wizard always sends that fixed value.
+      penaltyGraceDays: 30,
       penaltyClauses: this.penaltyClauses().trim() || null,
       wizardStep: 0,
       installments: this.installments(),
     };
-    const editId = this.editId();
-    if (editId !== null) {
-      // Edit: update only, then back to the deal detail.
-      this.dealsService.updateCompanyDeal(editId, request).subscribe({
-        next: (res) => {
-          this.isSaving.set(false);
-          const id = res.data?.id ?? editId;
-          if (!id) return;
-          void this.router.navigate(['/company-deals', id]);
-        },
-        error: () => {
-          this.isSaving.set(false);
-          this.error.set(this.lang.t('company_error'));
-        },
-      });
-      return;
-    }
 
-    // Create: if a previous save already created the deal but the submit
-    // failed, retry the SUBMIT only — never create a second deal.
-    const createdId = this.createdDealId();
-    if (createdId !== null) {
-      this.submitCreated(createdId);
-      return;
-    }
-
+    // Create is the whole send: the deal comes back Pending and the buyer
+    // has already been notified, so success follows immediately.
     this.dealsService.createCompanyDeal(request).subscribe({
       next: (res) => {
         const id = res.data?.id;
+        this.isSaving.set(false);
         if (!id) {
-          this.isSaving.set(false);
           this.error.set(this.lang.t('company_error'));
           return;
         }
-        this.createdDealId.set(id);
-        this.submitCreated(id);
-      },
-      error: () => {
-        this.isSaving.set(false);
-        this.error.set(this.lang.t('company_error'));
-      },
-    });
-  }
-
-  /**
-   * Second half of create: submit the just-created deal so it becomes
-   * Pending and the counterparty is notified, then show the success screen.
-   * A submit can only fail on a network/auth error — validation cannot fail
-   * right after a successful create — so on failure we stay on the wizard
-   * with the error shown; saving again retries this submit only.
-   */
-  private submitCreated(id: number): void {
-    this.dealsService.submitCompanyDeal(id).subscribe({
-      next: () => {
-        this.isSaving.set(false);
         void this.router.navigate(['/company-deals/success', id]);
       },
       error: () => {
@@ -1142,4 +1039,5 @@ export class CompanyDealWizardComponent implements OnInit {
       },
     });
   }
+
 }

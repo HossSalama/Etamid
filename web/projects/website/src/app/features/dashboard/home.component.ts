@@ -3,7 +3,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BottomNavComponent, NavTab } from '../../core/components/bottom-nav/bottom-nav.component';
 import { AuthService } from '../../core/services/auth.service';
-import { DealSummary, DealsService, CompanyDealSummary, CompanyDealsHome, LookupItem, Wallet } from '../../core/services/deals.service';
+import { DealSummary, DealsService, CompanyDealSummary, CompanyUpcomingInstallment, CompanyDealsHome, LookupItem, Wallet } from '../../core/services/deals.service';
 import { LanguageService } from '../../core/services/language.service';
 import { NotificationsService } from '../../core/services/notifications.service';
 
@@ -138,9 +138,9 @@ export interface DealItem {
         <!-- COMPANY HOME (home-company.png): company users only -->
         @if (authService.isAuthenticated() && authService.currentUser()?.type === 'company') {
           <section class="company-home-section">
-            <!-- Deals that need MY action (my unsent drafts, deals waiting
-                 for my accept, installments waiting for my approval). The
-                 link opens the list on the "new" tab, where they sit. -->
+            <!-- Deals that need MY action (pending deals waiting for my
+                 acceptance as buyer, installments waiting for my approval,
+                 rejected installments to resend as seller). -->
             @if ((companyHome()?.needsAttentionCount ?? 0) > 0) {
               <a routerLink="/company-deals" [queryParams]="{ tab: 'new' }" class="company-attention-banner">
                 <span>⚠️ {{ lang.t('company_home_needs_attention') }} ({{ companyHome()?.needsAttentionCount }})</span>
@@ -165,11 +165,13 @@ export interface DealItem {
 
             <div class="section-title-row">
               <h2 class="section-title">{{ lang.t('company_home_upcoming_title') }}</h2>
-              <a routerLink="/company-deals" class="company-home-view-all">{{ lang.t('company_home_view_all') }}</a>
+              <button type="button" class="company-home-view-all company-view-all-btn" (click)="toggleUpcomingViewAll()">
+                {{ lang.t(showAllUpcoming() ? 'company_home_show_less' : 'company_home_view_all') }}
+              </button>
             </div>
-            @if (companyHome()?.upcomingInstallments?.length) {
+            @if (visibleUpcomingInstallments().length) {
               <div class="company-home-upcoming">
-                @for (u of companyHome()!.upcomingInstallments; track u.installmentId) {
+                @for (u of visibleUpcomingInstallments(); track u.installmentId) {
                   <a class="company-home-upcoming-row" [routerLink]="['/company-deals', u.dealId]">
                     <div class="company-home-upcoming-info">
                       <strong>{{ u.counterpartyName }}</strong>
@@ -180,6 +182,13 @@ export interface DealItem {
                   </a>
                 }
               </div>
+              @if (showAllUpcoming() && hasMoreUpcoming()) {
+                <div style="text-align: center; margin-top: 0.75rem;">
+                  <button type="button" class="btn btn-outline-coral" [disabled]="isLoadingUpcoming()" (click)="loadMoreUpcoming()">
+                    {{ lang.t('store_load_more') }}
+                  </button>
+                </div>
+              }
             }
           </section>
         }
@@ -227,7 +236,7 @@ export interface DealItem {
               <div class="company-grid">
                 @for (deal of companyDeals(); track deal.id) {
                   <a class="app-card company-card" [routerLink]="['/company-deals', deal.id]">
-                    <div class="company-card-date">{{ deal.startDate }}</div>
+                    <div class="company-card-date">{{ deal.startDate }} · {{ lang.t('company_role_' + deal.role) }}</div>
                     <div class="company-card-header">
                       <div class="company-card-title-group">
                         <strong class="company-deal-title">{{ deal.counterpartyName }}</strong>
@@ -1629,6 +1638,7 @@ export interface DealItem {
       font-weight: 700;
       color: #eb5757;
     }
+    .company-view-all-btn { background: none; border: none; cursor: pointer; font-family: inherit; }
     .company-home-view-all {
       font-size: 0.85rem;
       font-weight: 700;
@@ -2003,33 +2013,87 @@ export class HomeComponent implements OnDestroy {
     });
   }
 
+  // Upcoming installments "view all": home shows the top 10 from the
+  // aggregates; expanding pages through the dedicated endpoint instead.
+  protected readonly showAllUpcoming = signal(false);
+  protected readonly allUpcomingInstallments = signal<CompanyUpcomingInstallment[]>([]);
+  protected readonly isLoadingUpcoming = signal(false);
+  protected readonly hasMoreUpcoming = signal(false);
+  private upcomingPage = 1;
+
+  protected visibleUpcomingInstallments(): CompanyUpcomingInstallment[] {
+    return this.showAllUpcoming()
+      ? this.allUpcomingInstallments()
+      : (this.companyHome()?.upcomingInstallments ?? []);
+  }
+
+  protected toggleUpcomingViewAll(): void {
+    if (this.showAllUpcoming()) {
+      this.showAllUpcoming.set(false);
+      return;
+    }
+    this.showAllUpcoming.set(true);
+    if (!this.allUpcomingInstallments().length) this.loadUpcomingPage(1, false);
+  }
+
+  protected loadMoreUpcoming(): void {
+    this.loadUpcomingPage(this.upcomingPage + 1, true);
+  }
+
+  private loadUpcomingPage(page: number, append: boolean): void {
+    this.isLoadingUpcoming.set(true);
+    this.dealsApi.getCompanyUpcomingInstallments(page, 20).subscribe({
+      next: (res) => {
+        const items = res.data ?? [];
+        this.upcomingPage = page;
+        this.allUpcomingInstallments.set(
+          append ? [...this.allUpcomingInstallments(), ...items] : items,
+        );
+        this.hasMoreUpcoming.set((res.meta?.total ?? 0) > this.allUpcomingInstallments().length);
+        this.isLoadingUpcoming.set(false);
+      },
+      error: () => this.isLoadingUpcoming.set(false),
+    });
+  }
+
   // Company deals shown on home (same tabs + cards as /company-deals).
-  // Default tab is 'new': on home the point is the deals waiting for the
-  // user (drafts, pending acceptance), not the active ones.
-  protected readonly companyDealTabs: ('new' | 'active' | 'completed')[] = ['new', 'active', 'completed'];
-  protected readonly companyDealsTab = signal<'new' | 'active' | 'completed'>('new');
+  // Default tab is 'new': pending deals waiting for my acceptance as
+  // buyer. Sent pending deals live under pending_seller (the backend
+  // "new" tab is buyer-only), with their count read from that list.
+  protected readonly companyDealTabs: ('new' | 'active' | 'completed' | 'pending_seller')[] =
+    ['new', 'active', 'completed', 'pending_seller'];
+  protected readonly companyDealsTab = signal<'new' | 'active' | 'completed' | 'pending_seller'>('new');
   protected readonly companyDeals = signal<CompanyDealSummary[]>([]);
   protected readonly isLoadingCompanyDeals = signal(false);
+  protected readonly companyPendingSellerCount = signal(0);
 
   loadCompanyDeals(): void {
     if (!this.authService.isAuthenticated()) return;
     if (this.authService.currentUser()?.type !== 'company') return;
     this.isLoadingCompanyDeals.set(true);
-    this.dealsApi.getCompanyDeals(undefined, 1, 20, this.companyDealsTab()).subscribe({
+    const request = this.companyDealsTab() === 'pending_seller'
+      ? this.dealsApi.getCompanyDeals('pending', 1, 20, undefined, 'seller')
+      : this.dealsApi.getCompanyDeals(undefined, 1, 20, this.companyDealsTab());
+    request.subscribe({
       next: (res) => {
         this.companyDeals.set(res.data ?? []);
         this.isLoadingCompanyDeals.set(false);
       },
       error: () => this.isLoadingCompanyDeals.set(false),
     });
+    this.dealsApi.getCompanyDeals('pending', 1, 1, undefined, 'seller').subscribe({
+      next: (res) => this.companyPendingSellerCount.set(res.meta?.total ?? 0),
+      error: () => {},
+    });
   }
 
-  protected selectCompanyDealsTab(tab: 'new' | 'active' | 'completed'): void {
+  protected selectCompanyDealsTab(tab: 'new' | 'active' | 'completed' | 'pending_seller'): void {
     this.companyDealsTab.set(tab);
     this.loadCompanyDeals();
   }
 
-  protected companyDealTabCount(t: 'new' | 'active' | 'completed'): number {
+  protected companyDealTabCount(t: 'new' | 'active' | 'completed' | 'pending_seller'): number {
+    if (t === 'pending_seller') return this.companyPendingSellerCount();
     const home = this.companyHome();
     if (!home) return 0;
     return t === 'new' ? home.tabNewCount : t === 'active' ? home.tabActiveCount : home.tabCompletedCount;

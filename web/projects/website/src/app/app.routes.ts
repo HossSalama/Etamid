@@ -257,13 +257,6 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'company-deals/:id/edit',
-    loadComponent: () =>
-      import('./features/company/company-deal-wizard.component').then(
-        (m) => m.CompanyDealWizardComponent
-      ),
-  },
-  {
     path: '**',
     redirectTo: 'home',
   },
