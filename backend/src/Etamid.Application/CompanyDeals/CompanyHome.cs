@@ -1,5 +1,6 @@
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
+using Etamid.Application.Common.Models;
 using Etamid.Domain.CompanyDeals;
 using Etamid.SharedKernel;
 using MediatR;
@@ -120,12 +121,76 @@ public sealed class GetCompanyDealsHomeHandler(IApplicationDbContext db, ICurren
     // 56 days → في موعدها, 86 days → قريبة, 117 days → قادمة. Past-due
     // unpaid installments are "overdue" (متأخرة) — an extra bucket the
     // design's three labels do not cover.
-    private static string BucketOf(DateOnly dueDate, DateOnly today)
+    internal static string BucketOf(DateOnly dueDate, DateOnly today)
     {
         var days = dueDate.DayNumber - today.DayNumber;
         if (days < 0) return "overdue";
         if (days <= 60) return "on_time";
         if (days <= 90) return "soon";
         return "upcoming";
+    }
+}
+
+
+/// <summary>
+/// "View all" behind the home screen's upcoming installments: the same
+/// rows as the home top 10 (unpaid installments on Active deals on either
+/// side, other company's name, timing bucket, soonest first), all of them,
+/// paged like the company-deals list.
+/// </summary>
+public sealed record GetCompanyUpcomingInstallmentsQuery(int Page = 1, int PageSize = 20)
+    : IRequest<Result<PagedResult<CompanyUpcomingInstallmentDto>>>;
+
+public sealed class GetCompanyUpcomingInstallmentsHandler(
+    IApplicationDbContext db, ICurrentUser currentUser, IClock clock)
+    : IRequestHandler<GetCompanyUpcomingInstallmentsQuery, Result<PagedResult<CompanyUpcomingInstallmentDto>>>
+{
+    public async Task<Result<PagedResult<CompanyUpcomingInstallmentDto>>> Handle(
+        GetCompanyUpcomingInstallmentsQuery r, CancellationToken ct)
+    {
+        if (currentUser.UserId is not { } userId) return CommonErrors.Unauthorized;
+        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var page = Math.Max(r.Page, 1);
+        var pageSize = Math.Clamp(r.PageSize, 1, 50);
+
+        var active = await db.CompanyDeals.AsNoTracking()
+            .Where(d => d.Status == CompanyDealStatus.Active
+                && (d.CreatorUserId == userId || d.CounterpartyUserId == userId))
+            .Select(d => new
+            {
+                d.Id, d.Number, d.Title, d.CounterpartyName, d.TotalAmount,
+                d.CreatorUserId, d.CounterpartyUserId
+            })
+            .ToListAsync(ct);
+        var activeById = active.ToDictionary(d => d.Id);
+        var activeIds = active.Select(d => d.Id).ToList();
+
+        var query = db.PaymentInstallments.AsNoTracking()
+            .Where(i => activeIds.Contains(i.CompanyDealId) && i.Status != InstallmentStatus.Paid)
+            .OrderBy(i => i.DueDate).ThenBy(i => i.Order).ThenBy(i => i.Id);
+        var total = await query.CountAsync(ct);
+        var installments = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+
+        // The row title is always the OTHER company (same rule as home).
+        var creatorIds = installments.Select(i => activeById[i.CompanyDealId].CreatorUserId)
+            .Distinct().ToList();
+        var creatorNames = creatorIds.Count == 0 ? new Dictionary<long, string>()
+            : await db.Users.AsNoTracking()
+                .Where(u => creatorIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.Name, ct);
+
+        var items = installments.Select(i =>
+        {
+            var deal = activeById[i.CompanyDealId];
+            var otherName = deal.CreatorUserId == userId
+                ? deal.CounterpartyName
+                : creatorNames.TryGetValue(deal.CreatorUserId, out var creatorName) ? creatorName : deal.CounterpartyName;
+            return new CompanyUpcomingInstallmentDto(
+                i.Id, deal.Id, deal.Number, deal.Title, otherName,
+                i.Label, i.Amount, deal.TotalAmount, i.DueDate,
+                GetCompanyDealsHomeHandler.BucketOf(i.DueDate, today));
+        }).ToList();
+
+        return new PagedResult<CompanyUpcomingInstallmentDto>(items, page, pageSize, total);
     }
 }

@@ -100,6 +100,13 @@ public sealed class CompanyDealsController : BaseApiController
     public async Task<IActionResult> Home(CancellationToken ct)
         => Respond(await Sender.Send(new GetCompanyDealsHomeQuery(), ct));
 
+    // "upcoming-installments" cannot match {id:long} either: the home
+    // screen's "view all" for upcoming installments, paged like List.
+    [HttpGet("upcoming-installments")]
+    public async Task<IActionResult> UpcomingInstallments(
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
+        => RespondPaged(await Sender.Send(new GetCompanyUpcomingInstallmentsQuery(page, pageSize), ct));
+
     [HttpGet("{id:long}")]
     public async Task<IActionResult> Detail(long id, CancellationToken ct)
         => Respond(await Sender.Send(new GetCompanyDealQuery(id), ct));

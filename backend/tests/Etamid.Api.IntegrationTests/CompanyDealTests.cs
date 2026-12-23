@@ -755,4 +755,48 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(2);
         creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(0);
     }
+
+    [Fact]
+    public async Task Upcoming_installments_view_all_pages_past_home_top_10()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        // 12 unpaid installments on one Active deal: home shows 10,
+        // view-all pages through all 12 soonest first.
+        var installments = Enumerable.Range(1, 12)
+            .Select(n => ((string?)$"I{n}", 100m, Due(n * 10))).ToArray();
+        var id = await CreateDeal(creator, counterparty, 1200m, installments);
+        await AcceptDeal(creator, counterparty, id);
+
+        var home = await Data(await creator.Client.GetAsync("/api/v1/company-deals/home"));
+        home.GetProperty("upcomingInstallments").GetArrayLength().Should().Be(10);
+
+        var page1 = await Json(await creator.Client.GetAsync(
+            "/api/v1/company-deals/upcoming-installments?page=1&pageSize=5"));
+        page1.GetProperty("data").GetArrayLength().Should().Be(5);
+        page1.GetProperty("data")[0].GetProperty("label").GetString().Should().Be("I1");
+        page1.GetProperty("data")[0].GetProperty("amount").GetDecimal().Should().Be(100m);
+        page1.GetProperty("data")[0].GetProperty("bucket").GetString().Should().Be("on_time");
+        page1.GetProperty("meta").GetProperty("page").GetInt32().Should().Be(1);
+        page1.GetProperty("meta").GetProperty("pageSize").GetInt32().Should().Be(5);
+        page1.GetProperty("meta").GetProperty("total").GetInt32().Should().Be(12);
+        page1.GetProperty("meta").GetProperty("totalPages").GetInt32().Should().Be(3);
+
+        var page3 = await Json(await creator.Client.GetAsync(
+            "/api/v1/company-deals/upcoming-installments?page=3&pageSize=5"));
+        page3.GetProperty("data").GetArrayLength().Should().Be(2);
+        page3.GetProperty("data")[1].GetProperty("label").GetString().Should().Be("I12");
+
+        // pageSize clamps to 50 like the company list; default page is 1.
+        var clamped = await Json(await counterparty.Client.GetAsync(
+            "/api/v1/company-deals/upcoming-installments?pageSize=100"));
+        clamped.GetProperty("data").GetArrayLength().Should().Be(12);
+        clamped.GetProperty("meta").GetProperty("page").GetInt32().Should().Be(1);
+        clamped.GetProperty("meta").GetProperty("pageSize").GetInt32().Should().Be(50);
+        // Counterparty rows show the creator's name, same as home.
+        var creatorName = (await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}")))
+            .GetProperty("creatorName").GetString();
+        clamped.GetProperty("data")[0].GetProperty("counterpartyName").GetString()
+            .Should().Be(creatorName);
+    }
 }
