@@ -473,6 +473,75 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
+    public async Task Installment_reject_reasons_lookup_and_reject_by_reason_id()
+    {
+        var lookup = await _anon.GetAsync("/api/v1/lookups/installment-reject-reasons");
+        lookup.StatusCode.Should().Be(HttpStatusCode.OK, await lookup.Content.ReadAsStringAsync());
+        var reasons = await Data(lookup);
+        reasons.GetArrayLength().Should().Be(5);
+        reasons.EnumerateArray().Select(r => r.GetProperty("code").GetString())
+            .Should().Equal("work_not_completed", "quality_mismatch", "delivery_delayed",
+                "incomplete_documents", "other");
+        var reasonId = reasons[0].GetProperty("id").GetInt64();
+
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        var id = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
+        await AcceptDeal(creator, counterparty, id);
+        var installment = await InstallmentIdOf(creator, id, 0);
+        (await Post(creator.Client, $"/api/v1/company-deals/{id}/installments/{installment}/request-approval"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Neither reason nor reasonId is a validation error, and a
+        // company_reject_reason id (13) does not validate here.
+        var empty = await Post(counterparty.Client,
+            $"/api/v1/company-deals/{id}/installments/{installment}/reject", new { });
+        (await Json(empty)).GetProperty("success").GetBoolean().Should().BeFalse();
+        var badReason = await Post(counterparty.Client,
+            $"/api/v1/company-deals/{id}/installments/{installment}/reject", new { reasonId = 13 });
+        (await Json(badReason)).GetProperty("errors")[0].GetProperty("code").GetString()
+            .Should().Be("INVALID_VALUE");
+
+        var reject = await Post(counterparty.Client,
+            $"/api/v1/company-deals/{id}/installments/{installment}/reject",
+            new { reasonId, note = "Missing the final report" });
+        reject.StatusCode.Should().Be(HttpStatusCode.OK, await reject.Content.ReadAsStringAsync());
+        var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+        detail.GetProperty("installments")[0].GetProperty("rejectionReason").GetString()
+            .Should().Contain("Missing the final report");
+    }
+
+    [Fact]
+    public async Task Maintenance_auto_requests_approval_with_default_send_day_when_unset()
+    {
+        var creator = await NewCompany();
+        var counterparty = await NewCompany();
+        // No approvalSendDaysBefore at all: the default is 7 days before
+        // the due date, and this installment is due in 5, so the first
+        // maintenance run must send the request on its own.
+        var create = await creator.Client.PostAsJsonAsync("/api/v1/company-deals", new
+        {
+            counterpartyPhoneOrCode = counterparty.Phone,
+            title = "Supply agreement",
+            details = "Monthly supply",
+            totalAmount = 1000m,
+            startDate = Due(0),
+            installments = new[] { new { label = "Only", amount = 1000m, dueDate = Due(5) } }
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var id = (await Data(create)).GetProperty("id").GetInt64();
+        (await Data(create)).GetProperty("approvalSendDaysBefore").ValueKind.Should().Be(JsonValueKind.Null);
+        await AcceptDeal(creator, counterparty, id);
+
+        await RunMaintenance();
+        var detail = await Data(await creator.Client.GetAsync($"/api/v1/company-deals/{id}"));
+        detail.GetProperty("installments")[0].GetProperty("status").GetString()
+            .Should().Be("awaiting_approval");
+        var counterpartyId = await UserIdOf(counterparty.Phone);
+        (await NotificationCount(counterpartyId, NotificationType.PaymentApproval, id)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Overdue_installment_can_be_requested_for_approval()
     {
         var creator = await NewCompany();
@@ -672,17 +741,19 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
-    public async Task List_new_tab_is_pending_for_both_sides()
+    public async Task List_new_tab_is_pending_for_buyer_only_and_role_filters()
     {
         var creator = await NewCompany();
         var counterparty = await NewCompany();
-        // Create sends immediately: both deals are Pending and visible to both.
+        // Create sends immediately: both deals are Pending. The "new" tab
+        // is buyer-only, so the seller who sent them does not see them
+        // there; the counterparty waiting to answer does.
         _ = await CreateDeal(creator, counterparty, 1000m, ("Only", 1000m, Due(30)));
         var pendingId = await CreateDeal(creator, counterparty, 2000m, ("Only", 2000m, Due(30)));
 
         var creatorList = await creator.Client.GetAsync("/api/v1/company-deals?tab=new");
         creatorList.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Data(creatorList)).GetArrayLength().Should().Be(2);
+        (await Data(creatorList)).GetArrayLength().Should().Be(0);
 
         var counterpartyList = await counterparty.Client.GetAsync("/api/v1/company-deals?tab=new");
         counterpartyList.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -690,6 +761,38 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         items.GetArrayLength().Should().Be(2);
         items[0].GetProperty("id").GetInt64().Should().Be(pendingId);
         items[0].GetProperty("status").GetString().Should().Be("pending");
+        items[0].GetProperty("role").GetString().Should().Be("buyer");
+
+        // An explicit status filter is unchanged: the seller still finds
+        // his sent pending deals that way.
+        var creatorPending = await Data(await creator.Client.GetAsync("/api/v1/company-deals?status=pending"));
+        creatorPending.GetArrayLength().Should().Be(2);
+
+        // Role filter: seller = deals I created, buyer = deals sent to me.
+        var creatorAsSeller = await Data(await creator.Client.GetAsync("/api/v1/company-deals?role=seller"));
+        creatorAsSeller.GetArrayLength().Should().Be(2);
+        creatorAsSeller[0].GetProperty("role").GetString().Should().Be("seller");
+        (await Data(await creator.Client.GetAsync("/api/v1/company-deals?role=buyer")))
+            .GetArrayLength().Should().Be(0);
+        (await Data(await counterparty.Client.GetAsync("/api/v1/company-deals?role=buyer")))
+            .GetArrayLength().Should().Be(2);
+        (await Data(await counterparty.Client.GetAsync("/api/v1/company-deals?role=seller")))
+            .GetArrayLength().Should().Be(0);
+
+        // Invalid role is a validation error, like the other filters.
+        var badRole = await Json(await creator.Client.GetAsync("/api/v1/company-deals?role=operator"));
+        badRole.GetProperty("success").GetBoolean().Should().BeFalse();
+        badRole.GetProperty("errors")[0].GetProperty("code").GetString().Should().Be("INVALID_VALUE");
+
+        // After acceptance the deal leaves "new" and shows in "active"
+        // for both sides.
+        await AcceptDeal(creator, counterparty, pendingId);
+        (await Data(await creator.Client.GetAsync("/api/v1/company-deals?tab=active")))
+            .GetArrayLength().Should().Be(1);
+        (await Data(await counterparty.Client.GetAsync("/api/v1/company-deals?tab=active")))
+            .GetArrayLength().Should().Be(1);
+        (await Data(await counterparty.Client.GetAsync("/api/v1/company-deals?tab=new")))
+            .GetArrayLength().Should().Be(1);
     }
 
     [Fact]
@@ -721,13 +824,14 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
             .GetProperty("creatorName").GetString();
 
         // Creator home: owed the two unpaid installments; the Pending deal
-        // counts under "new" but waits on the counterparty, not her.
+        // she sent does not count under "new" (buyer-only) and waits on
+        // the counterparty, not her.
         var creatorHome = await Data(await creator.Client.GetAsync("/api/v1/company-deals/home"));
         creatorHome.GetProperty("totalEntitlements").GetDecimal().Should().Be(2000m);
         creatorHome.GetProperty("activeDealsCount").GetInt32().Should().Be(1);
         creatorHome.GetProperty("upcomingInstallments").GetArrayLength().Should().Be(2);
         creatorHome.GetProperty("upcomingInstallments")[0].GetProperty("amount").GetDecimal().Should().Be(1200m);
-        creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(1);
+        creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(0);
         creatorHome.GetProperty("tabActiveCount").GetInt32().Should().Be(1);
         creatorHome.GetProperty("tabCompletedCount").GetInt32().Should().Be(0);
         creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(0);
@@ -745,14 +849,14 @@ public class CompanyDealTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         counterpartyHome.GetProperty("tabCompletedCount").GetInt32().Should().Be(0);
         counterpartyHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(1);
 
-        // One more Pending deal: both "new" counts rise; only the
-        // counterparty's attention count does.
+        // One more Pending deal: only the counterparty's "new" and
+        // attention counts rise; the seller's "new" count stays 0.
         _ = await CreateDeal(creator, counterparty, 3000m, ("Only", 3000m, Due(30)));
         counterpartyHome = await Data(await counterparty.Client.GetAsync("/api/v1/company-deals/home"));
         counterpartyHome.GetProperty("tabNewCount").GetInt32().Should().Be(2);
         counterpartyHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(2);
         creatorHome = await Data(await creator.Client.GetAsync("/api/v1/company-deals/home"));
-        creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(2);
+        creatorHome.GetProperty("tabNewCount").GetInt32().Should().Be(0);
         creatorHome.GetProperty("needsAttentionCount").GetInt32().Should().Be(0);
     }
 

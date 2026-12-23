@@ -14,8 +14,7 @@ namespace Etamid.Application.CompanyDeals;
 ///
 /// Both roles count: a deal is "mine" when I created it OR I am its
 /// counterparty. Before this, the screen was creator-only, so a
-/// counterparty saw 0 / 0 / 0 while a deal was waiting for her answer —
-/// and a creator with only Draft/Pending deals saw the same zeros.
+/// counterparty saw 0 / 0 / 0 while a deal was waiting for her answer.
 ///
 /// Money meaning of each number:
 /// - TotalEntitlements: what I am OWED — unpaid installments on Active
@@ -25,8 +24,10 @@ namespace Etamid.Application.CompanyDeals;
 /// - UpcomingInstallments: unpaid installments on Active deals on either
 ///   side, soonest first (top 10). The name shown is always the OTHER
 ///   company, so a counterparty sees the creator's name, not her own.
-/// - Tab counts: the list tabs (new / active / completed); "new" is
-///   Pending only for both sides (create sends immediately).
+/// - Tab counts: the list tabs (new / active / completed); "new" counts
+///   Pending deals where I am the counterparty (buyer) only — the same
+///   buyer-only meaning as the list's tab=new, so a seller's sent pending
+///   deals do not count here.
 /// - NeedsAttentionCount: deals that need MY action right now — Pending
 ///   deals where I am the counterparty (accept/reject),
 ///   installments awaiting MY approval, and installments the counterparty
@@ -98,12 +99,12 @@ public sealed class GetCompanyDealsHomeHandler(IApplicationDbContext db, ICurren
                 i.Label, i.Amount, deal.TotalAmount, i.DueDate, BucketOf(i.DueDate, today));
         }).ToList();
 
-        var tabNewCount = visible.Count(d => d.Status == CompanyDealStatus.Pending);
+        // Deals that need MY action right now; pending-for-me is also the
+        // "new" tab count (buyer-only, matching the list).
+        var pendingForMe = visible.Count(d => d.CounterpartyUserId == userId && d.Status == CompanyDealStatus.Pending);
+        var tabNewCount = pendingForMe;
         var tabActiveCount = active.Count;
         var tabCompletedCount = visible.Count(d => d.Status == CompanyDealStatus.Completed);
-
-        // Deals that need MY action right now.
-        var pendingForMe = visible.Count(d => d.CounterpartyUserId == userId && d.Status == CompanyDealStatus.Pending);
         var awaitingApprovalForMe = installments.Count(i =>
             activeById[i.CompanyDealId].CounterpartyUserId == userId
             && i.Status == InstallmentStatus.AwaitingApproval);

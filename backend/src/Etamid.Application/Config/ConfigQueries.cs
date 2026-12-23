@@ -60,6 +60,7 @@ public sealed class GetLookupsHandler(IApplicationDbContext db, IFileUrlResolver
         ["reject-reasons"] = "reject_reason",
         ["dispute-reasons"] = "dispute_reason",
         ["company-reject-reasons"] = "company_reject_reason",
+        ["installment-reject-reasons"] = "installment_reject_reason",
         ["duration-units"] = "duration_unit",
         ["payment-methods"] = "payment_method",
         ["store-categories"] = "store_category",

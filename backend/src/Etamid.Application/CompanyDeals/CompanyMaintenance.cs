@@ -138,16 +138,18 @@ public sealed class RunCompanyInstallmentMaintenanceHandler(IApplicationDbContex
         // ---- Pass 2: automatic approval request ----
         // The design's step 3 sends the approval request when the send-day
         // arrives (due date minus the days the creator set) — it is not a
-        // manual step. Scheduled only, Active deals only, and only when the
-        // creator set a send-day at all (null = manual request only, as
-        // before). The status change itself makes the pass idempotent, and a
+        // manual step. Scheduled only, Active deals only. When the creator
+        // set no send-day (null) the request still goes out automatically
+        // 7 days before the due date, so the seller never has to send it
+        // manually (the manual endpoint stays for asking earlier/late).
+        // The status change itself makes the pass idempotent, and a
         // deal accepted late is caught up by the next run because its
         // send-day is already past. Pass 1 already flipped any past-due
         // Scheduled installment to Overdue, so this pass only ever fires
         // while the due date is still ahead.
         var autoCandidates = await db.PaymentInstallments
             .Where(i => i.Status == InstallmentStatus.Scheduled)
-            .Join(db.CompanyDeals.Where(d => d.Status == CompanyDealStatus.Active && d.ApprovalSendDaysBefore != null),
+            .Join(db.CompanyDeals.Where(d => d.Status == CompanyDealStatus.Active),
                 i => i.CompanyDealId, d => d.Id, (i, d) => new { Installment = i, Deal = d })
             .ToListAsync(ct);
         foreach (var candidate in autoCandidates)
@@ -155,7 +157,7 @@ public sealed class RunCompanyInstallmentMaintenanceHandler(IApplicationDbContex
             var installment = candidate.Installment;
             var deal = candidate.Deal;
             if (installment.Status != InstallmentStatus.Scheduled) continue;
-            if (installment.DueDate.AddDays(-deal.ApprovalSendDaysBefore!.Value) > today) continue;
+            if (installment.DueDate.AddDays(-(deal.ApprovalSendDaysBefore ?? 7)) > today) continue;
 
             installment.Status = InstallmentStatus.AwaitingApproval;
             installment.ApprovalRequestedAt = now;

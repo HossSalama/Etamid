@@ -248,7 +248,13 @@ public sealed class CancelCompanyDealHandler(
 // ======================================================================= List / detail
 // The design's list has three tabs (new / active / completed). `tab` maps
 // them onto deal statuses; an explicit `status` always wins over `tab`.
-public sealed record GetCompanyDealsQuery(string? Status, int Page = 1, int PageSize = 20, string? Tab = null)
+// `role` filters by my side: seller = deals I created, buyer = deals sent
+// to me as counterparty. The "new" tab is buyer-only: it holds Pending
+// deals waiting for MY answer, so a seller does not see the pending deals
+// he sent there (they still show under an explicit status=pending filter,
+// and in active/completed once they move on).
+public sealed record GetCompanyDealsQuery(
+    string? Status, int Page = 1, int PageSize = 20, string? Tab = null, string? Role = null)
     : IRequest<Result<PagedResult<CompanyDealSummaryDto>>>;
 
 public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUser currentUser)
@@ -266,19 +272,26 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
             status = parsed;
         }
 
+        var role = r.Role?.Trim().ToLowerInvariant();
+        if (role is not (null or "" or "buyer" or "seller")) return Error.Validation("INVALID_VALUE", "role");
+
         CompanyDealStatus[]? tabStatuses = null;
+        var newTab = false;
         if (status is null && !string.IsNullOrWhiteSpace(r.Tab))
         {
-            tabStatuses = r.Tab.Trim().ToLowerInvariant() switch
+            var tab = r.Tab.Trim().ToLowerInvariant();
+            tabStatuses = tab switch
             {
-                // New = sent and waiting for the counterparty to accept
-                // or reject (design tabs; create sends immediately).
+                // New = sent to me and waiting for my answer as the
+                // counterparty (buyer); the seller who sent it does not
+                // see it in this tab.
                 "new" => [CompanyDealStatus.Pending],
                 "active" => [CompanyDealStatus.Active],
                 "completed" => [CompanyDealStatus.Completed],
                 _ => null
             };
             if (tabStatuses is null) return Error.Validation("INVALID_VALUE", "tab");
+            newTab = tab == "new";
         }
 
         var page = Math.Max(r.Page, 1);
@@ -288,8 +301,14 @@ public sealed class GetCompanyDealsHandler(IApplicationDbContext db, ICurrentUse
         var query = db.CompanyDeals.AsNoTracking()
             .Where(d => d.CreatorUserId == userId
                 || (d.CounterpartyUserId == userId && d.Status != CompanyDealStatus.Draft));
+        if (role == "seller") query = query.Where(d => d.CreatorUserId == userId);
+        if (role == "buyer") query = query.Where(d => d.CounterpartyUserId == userId);
         if (status is not null) query = query.Where(d => d.Status == status);
-        else if (tabStatuses is not null) query = query.Where(d => tabStatuses.Contains(d.Status));
+        else if (tabStatuses is not null)
+        {
+            query = query.Where(d => tabStatuses.Contains(d.Status));
+            if (newTab) query = query.Where(d => d.CounterpartyUserId == userId);
+        }
         var total = await query.CountAsync(ct);
         var deals = await query
             .OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id)

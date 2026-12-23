@@ -91,9 +91,10 @@ public sealed class CompanyDealsController : BaseApiController
 
     [HttpGet]
     public async Task<IActionResult> List(
-        [FromQuery] string? status, [FromQuery] string? tab, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        [FromQuery] string? status, [FromQuery] string? tab, [FromQuery] string? role,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
-        => RespondPaged(await Sender.Send(new GetCompanyDealsQuery(status, page, pageSize, tab), ct));
+        => RespondPaged(await Sender.Send(new GetCompanyDealsQuery(status, page, pageSize, tab, role), ct));
 
     // "home" cannot match {id:long}, so this never collides with Detail.
     [HttpGet("home")]

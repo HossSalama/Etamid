@@ -72,7 +72,12 @@ public sealed class LookupConfiguration : IEntityTypeConfiguration<Lookup>
             L(27, "ticket_subject", "deal", "صفقة", "A deal", 2),
             L(28, "ticket_subject", "account", "الحساب والتحقق", "Account and verification", 3),
             L(29, "ticket_subject", "technical", "مشكلة تقنية", "Technical issue", 4),
-            L(30, "ticket_subject", "other", "موضوع آخر", "Other", 5));
+            L(30, "ticket_subject", "other", "موضوع آخر", "Other", 5),
+            L(31, "installment_reject_reason", "work_not_completed", "العمل لم يكتمل بعد", "Work not completed yet", 1),
+            L(32, "installment_reject_reason", "quality_mismatch", "جودة العمل غير مطابقة", "Quality does not match agreed work", 2),
+            L(33, "installment_reject_reason", "delivery_delayed", "تأخر التسليم", "Delivery delayed", 3),
+            L(34, "installment_reject_reason", "incomplete_documents", "المستندات غير مكتملة", "Incomplete documents", 4),
+            L(35, "installment_reject_reason", "other", "سبب آخر", "Other", 5));
     }
 }
 

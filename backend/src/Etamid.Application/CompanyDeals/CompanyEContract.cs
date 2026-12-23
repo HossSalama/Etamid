@@ -199,7 +199,7 @@ public static class CompanyEContractDocument
                             columns.RelativeColumn();
                         });
                         DetailRow(table, "إرسال طلب الاعتماد قبل الاستحقاق بـ",
-                            d.ApprovalSendDaysBefore is { } send ? $"{send} يوم" : "غير محدد (يدوي)");
+                            d.ApprovalSendDaysBefore is { } send ? $"{send} يوم" : "7 أيام (الافتراضي)");
                         DetailRow(table, "مهلة الرد على طلب الاعتماد",
                             d.ApprovalResponseDays is { } resp ? $"{resp} يوم" : "7 أيام (الافتراضي)");
                         DetailRow(table, "ملاحظات الاعتماد", Text(d.ApprovalNotes));

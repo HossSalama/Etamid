@@ -17,7 +17,7 @@ public sealed class ConfigController : BaseApiController
 [AllowAnonymous]
 public sealed class LookupsController : BaseApiController
 {
-    /// <summary>reject-reasons | dispute-reasons | company-reject-reasons | duration-units | payment-methods | store-categories | banks | shipping-companies | ticket-subjects (object: supportWhatsapp + subjects)</summary>
+    /// <summary>reject-reasons | dispute-reasons | company-reject-reasons | installment-reject-reasons | duration-units | payment-methods | store-categories | banks | shipping-companies | ticket-subjects (object: supportWhatsapp + subjects)</summary>
     [HttpGet("{type}")]
     public async Task<IActionResult> Get(string type, CancellationToken ct)
     {

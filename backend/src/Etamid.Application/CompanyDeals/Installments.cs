@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Etamid.Application.Common;
 using Etamid.Application.Common.Errors;
 using Etamid.Application.Common.Interfaces;
 using Etamid.Application.Deals.Services;
@@ -121,13 +122,24 @@ public sealed class ApproveInstallmentHandler(
 }
 
 // ======================================================================= Reject
-public sealed record RejectInstallmentCommand(long DealId, long InstallmentId, string Reason)
+// Legacy {reason} free text stays accepted; the design flow sends
+// {reasonId} from GET /lookups/installment-reject-reasons plus an optional
+// {note}. At least one of reason / reasonId is required.
+public sealed record RejectInstallmentCommand(
+    long DealId, long InstallmentId, string? Reason = null, long? ReasonId = null, string? Note = null)
     : IRequest<Result<CompanyDealDetailDto>>;
 
 public sealed class RejectInstallmentValidator : AbstractValidator<RejectInstallmentCommand>
 {
     public RejectInstallmentValidator()
-        => RuleFor(x => x.Reason).NotEmpty().WithErrorCode("REQUIRED").MaximumLength(200).WithErrorCode("TOO_LONG");
+    {
+        RuleFor(x => x.Reason).NotEmpty().WithErrorCode("REQUIRED")
+            .When(x => x.ReasonId is null);
+        RuleFor(x => x.Reason!).MaximumLength(200).WithErrorCode("TOO_LONG")
+            .When(x => x.Reason is not null);
+        RuleFor(x => x.Note!).MaximumLength(200).WithErrorCode("TOO_LONG")
+            .When(x => x.Note is not null);
+    }
 }
 
 public sealed class RejectInstallmentHandler(
@@ -147,6 +159,24 @@ public sealed class RejectInstallmentHandler(
         if (installment is null) return CompanyDealErrors.InstallmentNotFound;
         if (installment.Status != InstallmentStatus.AwaitingApproval) return CompanyDealErrors.InvalidState;
 
+        // Resolve the reason to the text kept on the approval record (and
+        // surfaced as rejectionReason): a lookup reasonId wins over the
+        // legacy free-text reason, and the note is appended either way.
+        string reasonText;
+        if (r.ReasonId is { } reasonId)
+        {
+            var lookup = await db.Lookups.AsNoTracking()
+                .FirstOrDefaultAsync(l => l.Id == reasonId && l.Type == "installment_reject_reason" && l.IsActive, ct);
+            if (lookup is null) return Error.Validation("INVALID_VALUE", "reasonId");
+            reasonText = LanguageHelper.Pick(lookup.NameAr, lookup.NameEn);
+        }
+        else
+        {
+            reasonText = r.Reason!.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(r.Note))
+            reasonText = $"{reasonText} — {r.Note.Trim()}";
+
         // A rejected installment goes back for revision: the deal and the
         // other installments are untouched, and the creator resubmits it with
         // request-approval. The reason is kept on the approval record.
@@ -157,7 +187,7 @@ public sealed class RejectInstallmentHandler(
             InstallmentId = installment.Id,
             DecidedByUserId = userId,
             Decision = ApprovalDecision.Rejected,
-            Reason = r.Reason,
+            Reason = reasonText,
             DecidedAt = now
         });
 

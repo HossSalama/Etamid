@@ -64,6 +64,7 @@ public class Cycle2Tests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     [InlineData("reject-reasons", 6)]
     [InlineData("dispute-reasons", 6)]
     [InlineData("company-reject-reasons", 5)]
+    [InlineData("installment-reject-reasons", 5)]
     [InlineData("duration-units", 2)]
     [InlineData("payment-methods", 1)]
     [InlineData("store-categories", 5)]
