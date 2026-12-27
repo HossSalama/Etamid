@@ -23,6 +23,8 @@ public sealed class EmailService(
         var host = configuration["Smtp:Host"] ?? "smtp.gmail.com";
         var port = int.TryParse(configuration["Smtp:Port"], out var p) ? p : 587;
         var senderEmail = configuration["Smtp:SenderEmail"]?.Trim() ?? string.Empty;
+        var smtpUsername = configuration["Smtp:Username"]?.Trim();
+        var credentialUsername = string.IsNullOrWhiteSpace(smtpUsername) ? senderEmail : smtpUsername;
         var senderName = configuration["Smtp:SenderName"]?.Trim() ?? "منصة اعْتَمِدْ (Etamid)";
         var appPassword = configuration["Smtp:AppPassword"]?.Trim() ?? string.Empty;
 
@@ -45,7 +47,7 @@ public sealed class EmailService(
             {
                 EnableSsl = true,
                 UseDefaultCredentials = false,
-                Credentials = new NetworkCredential(senderEmail, appPassword),
+                Credentials = new NetworkCredential(credentialUsername, appPassword),
                 DeliveryMethod = SmtpDeliveryMethod.Network
             };
 
