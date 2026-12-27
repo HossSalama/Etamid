@@ -79,7 +79,7 @@ public abstract class AdminApiController : ControllerBase
         // Token errors are a real 401: a reused, unknown or expired refresh
         // token means the session is dead and the client must sign in again.
         // Every other error stays HTTP 200.
-        var status = error.Code is "REFRESH_REUSED" or "ADMIN_REFRESH_REUSED" or "TOKEN_INVALID" or "ADMIN_TOKEN_INVALID"
+        var status = error.Code is "UNAUTHORIZED" or "TOKEN_EXPIRED" or "REFRESH_REUSED" or "ADMIN_REFRESH_REUSED" or "TOKEN_INVALID" or "ADMIN_TOKEN_INVALID"
             ? StatusCodes.Status401Unauthorized
             : StatusCodes.Status200OK;
         return StatusCode(status, ApiResponse.Fail(message, [apiError]));
