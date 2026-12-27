@@ -216,6 +216,7 @@ public sealed class EmailService(
 
             message.AlternateViews.Add(htmlView);
 
+            logger.LogInformation("SMTP send attempt: host={Host} port={Port} username={Username} sender={Sender} passwordLength={PasswordLength}", host, port, credentialUsername, senderEmail, appPassword.Length);
             await client.SendMailAsync(message, cancellationToken);
             logger.LogInformation("Enhanced OTP email with official logo successfully dispatched to {Email}", toEmail);
         }
