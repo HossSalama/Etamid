@@ -290,16 +290,15 @@ public class AdminDashboardTests(EtamidFactory factory) : IClassFixture<EtamidFa
     [Fact]
     public async Task NewEndpoints_Anonymous_Returns401()
     {
-        // Auth challenges carry no body, so the errors-200 status-pages rule
-        // rewrites them to HTTP 200 with UNAUTHORIZED in the envelope.
+        // Auth challenges keep HTTP 401 with UNAUTHORIZED in the envelope.
         var auditLogs = await _anon.GetAsync("/admin/api/audit-logs");
-        auditLogs.StatusCode.Should().Be(HttpStatusCode.OK);
+        auditLogs.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(auditLogs)).Should().Be("UNAUTHORIZED");
         var counts = await _anon.GetAsync("/admin/api/users/counts");
-        counts.StatusCode.Should().Be(HttpStatusCode.OK);
+        counts.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(counts)).Should().Be("UNAUTHORIZED");
         var deals = await _anon.GetAsync("/admin/api/deals");
-        deals.StatusCode.Should().Be(HttpStatusCode.OK);
+        deals.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(deals)).Should().Be("UNAUTHORIZED");
     }
 
@@ -308,13 +307,13 @@ public class AdminDashboardTests(EtamidFactory factory) : IClassFixture<EtamidFa
     {
         var user = await NewUser();
         var auditLogs = await user.Client.GetAsync("/admin/api/audit-logs");
-        auditLogs.StatusCode.Should().Be(HttpStatusCode.OK);
+        auditLogs.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(auditLogs)).Should().Be("UNAUTHORIZED");
         var counts = await user.Client.GetAsync("/admin/api/users/counts");
-        counts.StatusCode.Should().Be(HttpStatusCode.OK);
+        counts.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(counts)).Should().Be("UNAUTHORIZED");
         var deals = await user.Client.GetAsync("/admin/api/deals");
-        deals.StatusCode.Should().Be(HttpStatusCode.OK);
+        deals.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(deals)).Should().Be("UNAUTHORIZED");
     }
 

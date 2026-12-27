@@ -412,10 +412,10 @@ public class AuthJourneyTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     }
 
     [Fact]
-    public async Task Me_without_token_is_200_with_the_envelope()
+    public async Task Me_without_token_is_401_with_the_envelope()
     {
         var r = await _client.GetAsync("/api/v1/me");
-        r.StatusCode.Should().Be(HttpStatusCode.OK);
+        r.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         Code(await Json(r)).Should().Be("UNAUTHORIZED");
     }
 }
