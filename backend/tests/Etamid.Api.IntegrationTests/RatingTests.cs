@@ -274,7 +274,7 @@ public class RatingTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     public async Task Reviews_require_authentication_and_unknown_seller_is_not_found()
     {
         var anon = await _anon.GetAsync("/api/v1/sellers/999999/reviews");
-        anon.StatusCode.Should().Be(HttpStatusCode.OK);
+        anon.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         var buyer = await NewUser();
         var r = await buyer.Client.GetAsync("/api/v1/sellers/999999/reviews");

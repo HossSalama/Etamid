@@ -440,8 +440,8 @@ public class DealsCycle3Tests(EtamidFactory factory) : IClassFixture<EtamidFacto
     [Fact]
     public async Task Deals_endpoints_require_authentication()
     {
-        (await _anon.GetAsync("/api/v1/deals")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Post(_anon, "/api/v1/deals/1/release", null, Key())).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _anon.GetAsync("/api/v1/deals")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await Post(_anon, "/api/v1/deals/1/release", null, Key())).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     // ------------------------------------------------------------------ reject / cancel paths

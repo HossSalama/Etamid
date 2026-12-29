@@ -108,7 +108,7 @@ public class Cycle2Tests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     public async Task Upload_requires_authentication()
     {
         var r = await _anon.PostAsync("/api/v1/uploads", FileContent(PngBytes, "a.png"));
-        r.StatusCode.Should().Be(HttpStatusCode.OK);
+        r.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

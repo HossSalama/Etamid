@@ -152,7 +152,7 @@ public class StoreTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
         data.GetProperty("sellerWhatsapp").GetString().Should().Be("+966" + seller.Phone[1..]);
 
         (await buyer.Client.GetAsync("/api/v1/sellers/999999999/store")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await _anon.GetAsync($"/api/v1/sellers/{sellerId}/store")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _anon.GetAsync($"/api/v1/sellers/{sellerId}/store")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

@@ -175,7 +175,7 @@ public class ProductTests(EtamidFactory factory) : IClassFixture<EtamidFactory>
     {
         var seller = await NewUser();
         (await seller.Client.GetAsync("/api/v1/sellers/999999/products")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await _anon.GetAsync("/api/v1/sellers/1/products")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _anon.GetAsync("/api/v1/sellers/1/products")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

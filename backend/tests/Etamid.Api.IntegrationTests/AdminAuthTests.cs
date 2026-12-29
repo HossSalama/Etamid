@@ -375,7 +375,7 @@ public class AdminAuthTests(EtamidFactory factory) : IClassFixture<EtamidFactory
     public async Task No_token_is_401_and_an_app_user_token_is_401_on_admin_routes_and_vice_versa()
     {
         var anonMe = await _anon.GetAsync("/admin/api/auth/me");
-        anonMe.StatusCode.Should().Be(HttpStatusCode.OK);
+        anonMe.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(anonMe)).Should().Be("UNAUTHORIZED");
 
         // App user
@@ -391,17 +391,17 @@ public class AdminAuthTests(EtamidFactory factory) : IClassFixture<EtamidFactory
         var appClient = factory.CreateClient();
         appClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", appToken);
         var appMe = await appClient.GetAsync("/admin/api/auth/me");
-        appMe.StatusCode.Should().Be(HttpStatusCode.OK);
+        appMe.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(appMe)).Should().Be("UNAUTHORIZED");
         var appAudit = await appClient.GetAsync("/admin/api/audit-logs");
-        appAudit.StatusCode.Should().Be(HttpStatusCode.OK);
+        appAudit.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(appAudit)).Should().Be("UNAUTHORIZED");
 
         var email = NewEmail();
         await SeedAdmin(email, superAdmin: true);
         var admin = await SignIn(email);
         var adminOnAppApi = await admin.Client.GetAsync("/api/v1/me");
-        adminOnAppApi.StatusCode.Should().Be(HttpStatusCode.OK);
+        adminOnAppApi.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(adminOnAppApi)).Should().Be("UNAUTHORIZED");
     }
 

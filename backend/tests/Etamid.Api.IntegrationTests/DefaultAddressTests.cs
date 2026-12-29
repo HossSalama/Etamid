@@ -121,7 +121,7 @@ public class DefaultAddressTests(EtamidFactory factory) : IClassFixture<EtamidFa
 
         // Auth challenges carry no body, so the errors-200 status-pages rule
         // rewrites them to HTTP 200 with UNAUTHORIZED in the envelope.
-        r.StatusCode.Should().Be(HttpStatusCode.OK);
+        r.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         var body = await Json(r);
         body.GetProperty("success").GetBoolean().Should().BeFalse();
         body.GetProperty("errors")[0].GetProperty("code").GetString().Should().Be("UNAUTHORIZED");

@@ -283,12 +283,12 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
             (await Code(viewOnlyDenied)).Should().Be("ADMIN_FORBIDDEN");
 
             var anonDenied = await Post(_anon, url, body);
-            anonDenied.StatusCode.Should().Be(HttpStatusCode.OK, "no token: " + url);
+            anonDenied.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "no token: " + url);
             (await Code(anonDenied)).Should().Be("UNAUTHORIZED");
         }
 
         var anonList = await _anon.GetAsync("/api/v1/admin/withdrawals");
-        anonList.StatusCode.Should().Be(HttpStatusCode.OK);
+        anonList.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(anonList)).Should().Be("UNAUTHORIZED");
         var appUserList = await appUser.Client.GetAsync("/api/v1/admin/withdrawals");
         appUserList.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -340,11 +340,11 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
         viewOnlyWaiveDenied.StatusCode.Should().Be(HttpStatusCode.OK);
         (await Code(viewOnlyWaiveDenied)).Should().Be("ADMIN_FORBIDDEN");
         var anonWaiveDenied = await Post(_anon, url, body);
-        anonWaiveDenied.StatusCode.Should().Be(HttpStatusCode.OK);
+        anonWaiveDenied.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(anonWaiveDenied)).Should().Be("UNAUTHORIZED");
 
         var anonPenalties = await _anon.GetAsync("/api/v1/admin/company-deals/penalties");
-        anonPenalties.StatusCode.Should().Be(HttpStatusCode.OK);
+        anonPenalties.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(anonPenalties)).Should().Be("UNAUTHORIZED");
         var appUserPenalties = await appUser.Client.GetAsync("/api/v1/admin/company-deals/penalties");
         appUserPenalties.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -422,12 +422,12 @@ public class AdminOperatorTests(EtamidFactory factory) : IClassFixture<EtamidFac
             (await Code(viewOnlyDenied)).Should().Be("ADMIN_FORBIDDEN");
 
             var anonDenied = await Post(_anon, url, body);
-            anonDenied.StatusCode.Should().Be(HttpStatusCode.OK, "no token: " + url);
+            anonDenied.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "no token: " + url);
             (await Code(anonDenied)).Should().Be("UNAUTHORIZED");
         }
 
         var anonDisputes = await _anon.GetAsync("/api/v1/admin/disputes");
-        anonDisputes.StatusCode.Should().Be(HttpStatusCode.OK);
+        anonDisputes.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Code(anonDisputes)).Should().Be("UNAUTHORIZED");
         var buyerDisputes = await buyer.Client.GetAsync("/api/v1/admin/disputes");
         buyerDisputes.StatusCode.Should().Be(HttpStatusCode.OK);
