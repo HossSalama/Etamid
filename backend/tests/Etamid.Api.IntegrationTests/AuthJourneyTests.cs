@@ -308,11 +308,21 @@ public class AuthJourneyTests(EtamidFactory factory) : IClassFixture<EtamidFacto
         var verified = await Post("/api/v1/auth/password/verify-otp", new { phone = "0501110006", code });
         verified.StatusCode.Should().Be(HttpStatusCode.OK);
         var data = (await Json(verified)).GetProperty("data");
-        data.TryGetProperty("resetToken", out _).Should().BeFalse();
+        var resetToken = data.GetProperty("resetToken").GetString();
+        resetToken.Should().NotBeNullOrWhiteSpace();
         data.GetProperty("expiresInSeconds").GetInt32().Should().Be(600);
 
-        var reset = await Post("/api/v1/auth/password/reset",
+        // Knowing the phone alone must not reset the password (report 1.1):
+        // no token and a wrong token both fail while the session is open.
+        var noToken = await Post("/api/v1/auth/password/reset",
             new { phone = "0501110006", newPassword = "New#4567", confirmPassword = "New#4567" });
+        Code(await Json(noToken)).Should().Be("REQUIRED");
+        var wrongToken = await Post("/api/v1/auth/password/reset",
+            new { phone = "0501110006", resetToken = "wrong-token", newPassword = "New#4567", confirmPassword = "New#4567" });
+        Code(await Json(wrongToken)).Should().Be("RESET_TOKEN_INVALID");
+
+        var reset = await Post("/api/v1/auth/password/reset",
+            new { phone = "0501110006", resetToken, newPassword = "New#4567", confirmPassword = "New#4567" });
         reset.StatusCode.Should().Be(HttpStatusCode.OK);
 
         (await Post("/api/v1/auth/login", new { phone = "0501110006", password = "New#4567" })).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -324,7 +334,7 @@ public class AuthJourneyTests(EtamidFactory factory) : IClassFixture<EtamidFacto
 
         // The reset session is single-use.
         var again = await Post("/api/v1/auth/password/reset",
-            new { phone = "0501110006", newPassword = "Other#4567", confirmPassword = "Other#4567" });
+            new { phone = "0501110006", resetToken, newPassword = "Other#4567", confirmPassword = "Other#4567" });
         again.StatusCode.Should().Be(HttpStatusCode.OK);
         Code(await Json(again)).Should().Be("RESET_TOKEN_INVALID");
     }
@@ -340,10 +350,11 @@ public class AuthJourneyTests(EtamidFactory factory) : IClassFixture<EtamidFacto
 
         var verified = await Post("/api/v1/auth/password/verify-otp", new { phone = "0501110014", code });
         verified.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Json(verified)).GetProperty("data").TryGetProperty("resetToken", out _).Should().BeFalse();
+        var resetToken = (await Json(verified)).GetProperty("data").GetProperty("resetToken").GetString();
+        resetToken.Should().NotBeNullOrWhiteSpace();
 
         var reset = await Post("/api/v1/auth/password/reset",
-            new { phone = "0501110014", newPassword = "New#4567", confirmPassword = "New#4567" });
+            new { phone = "0501110014", resetToken, newPassword = "New#4567", confirmPassword = "New#4567" });
         reset.StatusCode.Should().Be(HttpStatusCode.OK);
 
         (await Post("/api/v1/auth/login", new { phone = "0501110014", password = "New#4567" })).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -362,7 +373,7 @@ public class AuthJourneyTests(EtamidFactory factory) : IClassFixture<EtamidFacto
     public async Task Reset_without_a_verified_code_is_rejected()
     {
         var r = await Post("/api/v1/auth/password/reset",
-            new { phone = "0501110015", newPassword = "New#4567", confirmPassword = "New#4567" });
+            new { phone = "0501110015", resetToken = "never-issued", newPassword = "New#4567", confirmPassword = "New#4567" });
         r.StatusCode.Should().Be(HttpStatusCode.OK);
         Code(await Json(r)).Should().Be("RESET_TOKEN_INVALID");
     }

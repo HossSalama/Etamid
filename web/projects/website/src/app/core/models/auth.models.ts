@@ -43,11 +43,13 @@ export interface VerifyResetCodeRequest {
 
 export interface ResetPasswordRequest {
   phone: string;
+  resetToken: string;
   newPassword: string;
   confirmPassword: string;
 }
 
 export interface VerifyResetCodeResponse {
+  resetToken: string;
   expiresInSeconds: number;
 }
 

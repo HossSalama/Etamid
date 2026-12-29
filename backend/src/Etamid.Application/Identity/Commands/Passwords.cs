@@ -82,8 +82,7 @@ public sealed class VerifyResetCodeHandler(
             // Fallback (owner decision 2026-11-18): a fresh code from /otp/resend
             // (Registration purpose) is also accepted here, so the resend works
             // for the password flow too. The reset session is still recorded on a
-            // PasswordReset row; the token itself is an internal-only marker and
-            // is never returned to the client.
+            // PasswordReset row, and its token is returned to the client.
             var fallback = await otps.CheckAsync(user, OtpPurpose.Registration, r.Code, ct);
             if (fallback.IsFailure)
             {
@@ -112,7 +111,7 @@ public sealed class VerifyResetCodeHandler(
             });
             await db.SaveChangesAsync(ct);
 
-            return new ResetVerifiedDto((int)EmailOtpPolicy.ResetTokenLifetime.TotalSeconds);
+            return new ResetVerifiedDto(fallbackToken, (int)EmailOtpPolicy.ResetTokenLifetime.TotalSeconds);
         }
 
         var now = clock.UtcNow;
@@ -124,17 +123,19 @@ public sealed class VerifyResetCodeHandler(
         otp.ResetTokenExpiresAt = now + EmailOtpPolicy.ResetTokenLifetime;
         await db.SaveChangesAsync(ct);
 
-        return new ResetVerifiedDto((int)EmailOtpPolicy.ResetTokenLifetime.TotalSeconds);
+        return new ResetVerifiedDto(token, (int)EmailOtpPolicy.ResetTokenLifetime.TotalSeconds);
     }
 }
 
-public sealed record ResetPasswordCommand(string Phone, string NewPassword, string ConfirmPassword) : IRequest<Result>;
+public sealed record ResetPasswordCommand(
+    string Phone, string ResetToken, string NewPassword, string ConfirmPassword) : IRequest<Result>;
 
 public sealed class ResetPasswordValidator : AbstractValidator<ResetPasswordCommand>
 {
     public ResetPasswordValidator()
     {
         RuleFor(x => x.Phone).MustBeSaudiPhone();
+        RuleFor(x => x.ResetToken).NotEmpty().WithErrorCode("REQUIRED");
         RuleFor(x => x.NewPassword).MustBeStrongPassword();
         RuleFor(x => x.ConfirmPassword).Equal(x => x.NewPassword).WithErrorCode("PASSWORD_MISMATCH");
     }
@@ -156,19 +157,23 @@ public sealed class ResetPasswordHandler(
             u => u.PhoneNormalized == phone.E164 && u.DeletedAt == null && u.Status == AccountStatus.Active, ct);
         if (user is null) return IdentityErrors.ResetTokenInvalid;
 
-        // No reset token in the request (owner decision 2026-11-18): the reset
-        // uses the latest verified-but-unused reset session for this phone.
-        var otp = await db.EmailOtps
-            .Where(o => o.UserId == user.Id && o.Purpose == OtpPurpose.PasswordReset
-                && o.ResetTokenHash != null && o.ResetTokenUsedAt == null)
-            .OrderByDescending(o => o.Id)
-            .FirstOrDefaultAsync(ct);
+        // The token proves that this caller is the one who entered the emailed code.
+        var tokenHash = TokenHasher.Hash(r.ResetToken);
+        var otp = await db.EmailOtps.FirstOrDefaultAsync(
+            o => o.UserId == user.Id && o.Purpose == OtpPurpose.PasswordReset
+                && o.ResetTokenHash == tokenHash && o.ResetTokenUsedAt == null, ct);
         if (otp is null)
             return IdentityErrors.ResetTokenInvalid;
         if (otp.ResetTokenExpiresAt is null || otp.ResetTokenExpiresAt <= now)
             return IdentityErrors.ResetTokenExpired;
 
-        otp.ResetTokenUsedAt = now;
+        // Close this session and any other one still open for the user.
+        var openSessions = await db.EmailOtps
+            .Where(o => o.UserId == user.Id && o.Purpose == OtpPurpose.PasswordReset
+                && o.ResetTokenHash != null && o.ResetTokenUsedAt == null)
+            .ToListAsync(ct);
+        foreach (var session in openSessions) session.ResetTokenUsedAt = now;
+
         user.ChangePassword(hasher.Hash(r.NewPassword));
         audit.Record(AuthEvent.PasswordReset, user.Id, user.PhoneNormalized);
         await db.SaveChangesAsync(ct);

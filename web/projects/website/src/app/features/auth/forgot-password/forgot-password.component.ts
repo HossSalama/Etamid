@@ -733,6 +733,8 @@ export class ForgotPasswordComponent implements OnInit, OnDestroy {
   readonly digits = signal<string[]>(['', '', '', '', '', '']);
   readonly countdown = signal(60);
   private timerRef: any = null;
+  // Kept in memory only: never put it in storage or in the URL.
+  private resetToken: string | null = null;
 
   // Form 1: Phone
   readonly phoneForm = this.fb.group({
@@ -762,7 +764,12 @@ export class ForgotPasswordComponent implements OnInit, OnDestroy {
 
   goBack(): void {
     if (this.currentStep() === 3) {
-      this.currentStep.set(2);
+      // The code is already consumed, so start again from the phone step.
+      this.resetToken = null;
+      this.digits.set(['', '', '', '', '', '']);
+      this.passwordForm.reset();
+      this.errorMessage.set(null);
+      this.currentStep.set(1);
     } else if (this.currentStep() === 2) {
       this.currentStep.set(1);
       this.clearCountdown();
@@ -806,8 +813,14 @@ export class ForgotPasswordComponent implements OnInit, OnDestroy {
     this.isLoading.set(true);
     this.errorMessage.set(null);
     this.authService.verifyResetCode({ phone, code: this.digits().join('') }).subscribe({
-      next: () => {
+      next: (res) => {
         this.isLoading.set(false);
+        const token = res.data?.resetToken;
+        if (!token) {
+          this.errorMessage.set(this.lang.t('forgot_api_error'));
+          return;
+        }
+        this.resetToken = token;
         this.currentStep.set(3);
         this.clearCountdown();
       },
@@ -823,7 +836,8 @@ export class ForgotPasswordComponent implements OnInit, OnDestroy {
 
     const phone = this.phoneForm.get('phone')?.value;
     const values = this.passwordForm.getRawValue();
-    if (!phone || !values.newPassword || !values.confirmPassword) {
+    const resetToken = this.resetToken;
+    if (!phone || !resetToken || !values.newPassword || !values.confirmPassword) {
       this.errorMessage.set(this.lang.t('forgot_api_error'));
       return;
     }
@@ -832,11 +846,13 @@ export class ForgotPasswordComponent implements OnInit, OnDestroy {
     this.errorMessage.set(null);
     this.authService.resetPassword({
       phone,
+      resetToken,
       newPassword: values.newPassword,
       confirmPassword: values.confirmPassword,
     }).subscribe({
       next: () => {
         this.isLoading.set(false);
+        this.resetToken = null;
         this.isSuccess.set(true);
       },
       error: (err) => {
